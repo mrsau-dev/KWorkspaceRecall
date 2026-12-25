@@ -29,6 +29,8 @@ Forget clears stored revisions and compacts SQLite. It preserves settings and cr
 
 ## Rollback
 
+For the per-user test installation, use `~/.local/bin/workspace-restore rollback`. See [User test](UserTest.md) for details.
+
 The test launcher uses a disposable home, display and bus. It removes its temporary profile on exit. The staged package has no active login hook. From a text console in the repository, run `scripts/uninstall.sh` if a local staging tree exists.
 
 If a separately approved deployment is running, disable the helper's automatic setting from that user's session bus before any further testing.

@@ -4,7 +4,7 @@
 
 Restore the desktop, output, frame, tile and state of windows that KDE or an application reopens. Every eligible normal application window goes through the same policy. KDE remains responsible for launching applications.
 
-**Start in the private lab.** Nothing in the build or staging scripts registers a login service, edits the user's KWin configuration, or enables a placement engine. The native plugin uses private compositor APIs. Live deployment awaits owner approval and the checks in [Testing](docs/Testing.md).
+**Development build.** The [per-user test installation](docs/UserTest.md) starts in observation mode. It is separate from the build and inactive packaging rehearsal. The native plugin uses private compositor APIs. Read the limits in [Testing](docs/Testing.md) before trying it on a working desktop.
 
 ## First run
 

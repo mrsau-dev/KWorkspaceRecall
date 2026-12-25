@@ -1,0 +1,79 @@
+#!/bin/bash
+# User controls. Only the explicit test action switches the next login's placement engine.
+# Rollback works from a text console without invoking the compositor or ending the session.
+set -euo pipefail
+umask 077
+base="$HOME/.local/lib/workspace-restore"
+units="$HOME/.config/systemd/user"
+app="$HOME/.local/share/applications/org.kde.WorkspaceRestore.desktop"
+helper=org.kde.WorkspaceRestore
+# Invoke one local helper method, bounded so an unavailable service cannot hang the launcher.
+control() {
+    timeout 5 qdbus6 "$helper" /WorkspaceRestore "$helper"1."$1"
+}
+# Edit one KWin plugin key. The next login will pick it up without replacing the current compositor.
+plugin_setting() {
+    QT_QPA_PLATFORM=offscreen kwriteconfig6 --file kwinrc --group Plugins --key "$1" "$2"
+}
+# Configure the helper's opt-in without manipulating any placement records.
+automatic() {
+    QT_QPA_PLATFORM=offscreen kwriteconfig6 --file "$HOME/.config/WorkspaceRestore/Service.conf" \
+        --group General --key Automatic --type bool "$1"
+}
+# Display only aggregate readiness. Keep desktop names and per-client properties off the terminal.
+summary() {
+    control Status | python3 -c '
+import json,sys
+s=json.load(sys.stdin)
+print("Bridge ready:",s["configured"],"   Capture paused:",s["suspended"])
+print("Eligible windows:",len(s["windows"]),"   Saved revision:",s["last"])
+print("Automatic:",s["automatic"],"   Storage error:",s["error"])
+if not s["configured"] or s["suspended"] or s["incomplete"] or not s["windows"] or s["error"]:
+    sys.exit(1)'
+}
+# Save only a nonempty complete layout. Leave the currently running placement script untouched.
+start_test() {
+    if ! summary; then
+        echo 'Wait for the next Plasma Wayland login, resume capture and open ordinary windows before starting the test.'
+        return 1
+    fi
+    [[ "$(control SaveNow)" == true ]] || { echo 'Save failed. No change to the existing engine.'; return 1; }
+    touch "$base/switched"
+    plugin_setting rememberwindowpositionsEnabled false
+    automatic true
+    control Reload
+    echo 'Layout saved. Workspace Restore will handle placement at the next login. Remember Window Positions will be disabled then.'
+}
+case "${1:-settings}" in
+    settings)
+        export QT_PLUGIN_PATH="$base/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+        exec kcmshell6 kcm_workspacerestore
+        ;;
+    status) summary || true ;;
+    start-test) start_test ;;
+    gui-test)
+        kdialog --yesno "Save the current layout and use Workspace Restore instead of Remember Window Positions at the next login? This does not log you out." || exit 0
+        if result=$("$0" start-test 2>&1); then kdialog --msgbox "$result"; else kdialog --error "$result"; fi
+        ;;
+    rollback)
+        export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+        systemctl --user disable --now workspace-restore.service
+        if [[ -e "$base/switched" ]]; then
+            plugin_setting rememberwindowpositionsEnabled "$(cat "$base/previous-script")"
+        fi
+        QT_QPA_PLATFORM=offscreen kwriteconfig6 --file kwinrc --group Plugins --key workspacerestoreEnabled --delete
+        if [[ -e "$HOME/.config/WorkspaceRestore/Service.conf" ]]; then automatic false; fi
+        rm -f -- "$units/plasma-kwin_wayland.service.d/workspace-restore.conf" \
+            "$units/workspace-restore.service" "$app"
+        systemctl --user daemon-reload
+        rm -f -- "$base/plugins/kwin/plugins/workspacerestore.so" \
+            "$base/plugins/plasma/kcms/systemsettings/kcm_workspacerestore.so" \
+            "$base/workspace-restore-service" "$base/previous-script" "$base/switched"
+        rmdir --ignore-fail-on-non-empty "$base/plugins/kwin/plugins" "$base/plugins/kwin" \
+            "$base/plugins/plasma/kcms/systemsettings" "$base/plugins/plasma/kcms" \
+            "$base/plugins/plasma" "$base/plugins" "$base"
+        rm -f -- "$HOME/.local/bin/workspace-restore"
+        echo 'Workspace Restore stopped and removed. Saved history and preferences retained. Sign in again for the original plugin configuration.'
+        ;;
+    *) echo 'Use settings, status, start-test or rollback.' >&2; exit 2 ;;
+esac
