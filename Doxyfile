@@ -1,4 +1,4 @@
-INPUT = src tests observer.cpp fixture.cpp
+INPUT = src tests
 RECURSIVE = YES
 FILE_PATTERNS = *.cpp *.h
 PROJECT_NAME = "Workspace Restore"
