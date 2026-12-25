@@ -87,7 +87,7 @@ class Settings final : public KCModule
     /// Load saved preferences on the GUI thread. Missing settings use privacy-preserving defaults.
     void load() override
     {
-        QSettings s("WorkspaceRestore", "Service");
+        QSettings s("KWorkspaceRecall", "Service");
         automatic->setChecked(s.value("Automatic", false).toBool());
         delay->setValue(s.value("WaitMs", 15000).toInt());
         excluded->setText(s.value("Exclude").toStringList().join(", "));
@@ -98,7 +98,7 @@ class Settings final : public KCModule
     /// Persist preferences and request a fresh enumeration. Disk errors leave Apply enabled for retry.
     void save() override
     {
-        QSettings s("WorkspaceRestore", "Service");
+        QSettings s("KWorkspaceRecall", "Service");
         s.setValue("Automatic", automatic->isChecked());
         s.setValue("WaitMs", delay->value());
         s.setValue("Exclude", excluded->text().split(',', Qt::SkipEmptyParts));

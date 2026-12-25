@@ -1,6 +1,6 @@
-# Workspace Restore
+# KWorkspaceRecall
 
-**0.1.0 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
+**0.1.1 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
 
 Restore the desktop, output, frame, tile and state of windows that KDE or an application reopens. Every eligible normal application window goes through the same policy. KDE remains responsible for launching applications.
 

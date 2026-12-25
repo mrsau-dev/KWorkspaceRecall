@@ -1,5 +1,5 @@
 [Unit]
-Description=Workspace Restore private session helper
+Description=KWorkspaceRecall private session helper
 PartOf=graphical-session.target
 After=plasma-kwin_wayland.service
 Before=plasma-restoresession.service
@@ -7,9 +7,9 @@ ConditionEnvironment=XDG_SESSION_TYPE=wayland
 
 [Service]
 Type=dbus
-BusName=org.kde.WorkspaceRestore
-ExecStart=%h/.local/lib/workspace-restore/workspace-restore-service
-Environment=WORKSPACE_RESTORE_ARMED=1
+BusName=org.kde.KWorkspaceRecall
+ExecStart=%h/.local/lib/kworkspacerecall/kworkspacerecall-service
+Environment=KWORKSPACERECALL_ARMED=1
 UMask=0077
 Restart=on-failure
 RestartSec=3s

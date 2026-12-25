@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Workspace Restore
+Name=KWorkspaceRecall
 Comment=Review saved placements and configure window matching
 Icon=preferences-desktop-virtual
-Exec=kcmshell6 kcm_workspacerestore
+Exec=kcmshell6 kcm_kworkspacerecall
 Categories=Qt;KDE;Settings;DesktopSettings;

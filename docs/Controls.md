@@ -17,11 +17,11 @@ The native KDE module has Restore and Review and diagnostics tabs. Each control 
 | Resume capture | Restart observation after forgetting layouts. Placement stays disabled |
 | Assign selected window | Confirm one ambiguous window and compatible destination. The helper rejects duplicate claims and incompatible apps |
 
-**A verified placement means the observed placement agrees with the assigned slot.** Only independent labels or the owner can confirm the identity. A client-constrained result means the compositor or application did not settle at the requested state. A missing count means fewer clients in an application group returned. Workspace Restore never relaunches those applications.
+**A verified placement means the observed placement agrees with the assigned slot.** Only independent labels or the owner can confirm the identity. A client-constrained result means the compositor or application did not settle at the requested state. A missing count means fewer clients in an application group returned. KWorkspaceRecall never relaunches those applications.
 
 ## Privacy boundary
 
-History lives in the workspace-restore subdirectory of the user's XDG state directory, normally ~/.local/state/workspace-restore/history.db. The directory must be private to the user and the database is created with mode 0600. The helper uses a restrictive umask. Preferences normally live in ~/.config/WorkspaceRestore/Service.conf. The local session bus carries identity and placement data. Other processes running as the same user are within this trust boundary.
+History lives in the kworkspacerecall subdirectory of the user's XDG state directory, normally ~/.local/state/kworkspacerecall/history.db. The directory must be private to the user and the database is created with mode 0600. The helper uses a restrictive umask. Preferences normally live in ~/.config/KWorkspaceRecall/Service.conf. The local session bus carries identity and placement data. Other processes running as the same user are within this trust boundary.
 
 No raw captions, screenshots, credentials, command lines or document contents are intentionally captured. Optional title digests use a local salt. Anyone with the salt and plausible titles may be able to compare guesses. The application role is supplied by the client and could contain identifying information. Desktop names, application IDs, frames and repeated fingerprints are sensitive. Private browsing is not reliably detectable. Exclude the entire application if this matters. Exclusions affect future capture. Use Forget to remove existing history.
 
@@ -29,14 +29,14 @@ Forget clears stored revisions and compacts SQLite. It preserves settings and cr
 
 ## Rollback
 
-For the per-user test installation, use `~/.local/bin/workspace-restore rollback`. See [User test](UserTest.md) for details.
+For the per-user test installation, use `~/.local/bin/kworkspacerecall rollback`. See [User test](UserTest.md) for details.
 
 The test launcher uses a disposable home, display and bus. It removes its temporary profile on exit. The staged package has no active login hook. From a text console in the repository, run `scripts/uninstall.sh` if a local staging tree exists.
 
 If a separately approved deployment is running, disable the helper's automatic setting from that user's session bus before any further testing.
 
 ```bash
-qdbus6 org.kde.WorkspaceRestore /WorkspaceRestore org.kde.WorkspaceRestore1.Pause
+qdbus6 org.kde.KWorkspaceRecall /KWorkspaceRecall org.kde.KWorkspaceRecall1.Pause
 ```
 
-If necessary, stop the separately launched workspace-restore-service. Its absence prevents new placement decisions. Do not kill or replace KWin in a working session. Disable the workspacerestoreEnabled entry in the Plugins group of the test profile's kwinrc before the next login. Remove any test-only plugin path and helper launch entry. Restore the prior Remember Window Positions state only after Workspace Restore is inactive. No existing script state is modified by this repository's staged install or lab.
+If necessary, stop the separately launched kworkspacerecall-service. Its absence prevents new placement decisions. Do not kill or replace KWin in a working session. Disable the kworkspacerecallEnabled entry in the Plugins group of the test profile's kwinrc before the next login. Remove any test-only plugin path and helper launch entry. Restore the prior Remember Window Positions state only after KWorkspaceRecall is inactive. No existing script state is modified by this repository's staged install or lab.

@@ -1,6 +1,6 @@
 {
     "KPlugin": {
-        "Name": "Workspace Restore",
+        "Name": "KWorkspaceRecall",
         "Description": "Observe reopened windows and review placement decisions",
         "Icon": "preferences-desktop-virtual"
     },

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 prefix="$PWD/local"
-manifest="$prefix/.workspace-restore-manifest"
+manifest="$prefix/.kworkspacerecall-manifest"
 [[ -f "$manifest" && ! -L "$manifest" && ! -L "$prefix" ]] || exit 2
 mapfile -t files < "$manifest"
 for file in "${files[@]}"; do

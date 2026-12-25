@@ -6,9 +6,9 @@
 #include <QJsonObject>
 namespace Restore
 {
-inline constexpr auto Service = "org.kde.WorkspaceRestore"; ///< Helper's session bus name.
-inline constexpr auto Path = "/WorkspaceRestore";           ///< Single exported control object.
-inline constexpr auto Api = "org.kde.WorkspaceRestore1"; ///< Protocol interface and compatibility boundary.
+inline constexpr auto Service = "org.kde.KWorkspaceRecall"; ///< Helper's session bus name.
+inline constexpr auto Path = "/KWorkspaceRecall";           ///< Single exported control object.
+inline constexpr auto Api = "org.kde.KWorkspaceRecall1"; ///< Protocol interface and compatibility boundary.
 /// Encode one command envelope on the calling thread. Never include raw captions.
 inline QByteArray wire(const QJsonObject &message)
 {

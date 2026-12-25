@@ -14,15 +14,15 @@ HOME = Path(os.environ["WR_PRIVATE"])
 assert HOME == Path.home() and Path(os.environ["XDG_RUNTIME_DIR"]) == HOME / "runtime"
 assert "DISPLAY" not in os.environ and "WAYLAND_DISPLAY" not in os.environ
 BUILD = Path("builddir").absolute()
-SERVICE = "org.kde.WorkspaceRestore"
+SERVICE = "org.kde.KWorkspaceRecall"
 KW = "org.kde.KWin"
 CONFIG = HOME / ".config"
 CONFIG.mkdir()
-(CONFIG / "WorkspaceRestore").mkdir()
-(CONFIG / "WorkspaceRestore/Service.conf").write_text(
+(CONFIG / "KWorkspaceRecall").mkdir()
+(CONFIG / "KWorkspaceRecall/Service.conf").write_text(
     "[General]\nHints=org.example.restorefixture\nAutomatic=true\nWaitMs=900\n")
 (CONFIG / "kwinrc").write_text(
-    "[Desktops]\nNumber=3\nName_1=A\nName_2=B\nName_3=C\n[Plugins]\nworkspacerestoreEnabled=true\n")
+    "[Desktops]\nNumber=3\nName_1=A\nName_2=B\nName_3=C\n[Plugins]\nkworkspacerecallEnabled=true\n")
 durations = []
 LOG = HOME / "compositor.log"
 
@@ -42,7 +42,7 @@ def confirm_owner(server):
 
 def control(method,*args):
     """Invoke a helper method, returning its textual response or raising on failure."""
-    return bus(SERVICE, "/WorkspaceRestore", SERVICE+"1."+method,*args)
+    return bus(SERVICE, "/KWorkspaceRecall", SERVICE+"1."+method,*args)
 
 
 def status():
@@ -121,7 +121,7 @@ def check_freeze():
     set_state(0)
     wait(lambda: status()["frozen"])
     checkpoint = status()["last"]
-    with sqlite3.connect(HOME/".local/state/workspace-restore/history.db") as db:
+    with sqlite3.connect(HOME/".local/state/kworkspacerecall/history.db") as db:
         data = db.execute("SELECT body FROM revisions WHERE promoted=1 AND id=?", (checkpoint,)).fetchone()[0]
         assert b"Synthetic-" not in data
         frames = [w["frame"] for w in json.loads(data)["windows"].values()]
@@ -147,7 +147,7 @@ def session(order, seed=False, mode="normal"):
     procs = []
     try:
         with LOG.open("w") as out:
-            procs.append(sp.Popen([BUILD/"workspace-restore-service"], stdout=out, stderr=out))
+            procs.append(sp.Popen([BUILD/"kworkspacerecall-service"], stdout=out, stderr=out))
             wait(lambda: SERVICE in bus())
             extra=[]
             if mode=="xcb":
@@ -171,13 +171,13 @@ def session(order, seed=False, mode="normal"):
                 time.sleep(1.3)
                 state=status()
                 assert not state["automatic"] and not any(t["claimed"] for t in state["targets"].values())
-                cfg=CONFIG/"WorkspaceRestore/Service.conf"
+                cfg=CONFIG/"KWorkspaceRecall/Service.conf"
                 cfg.write_text("[General]\nExclude=org.example.restorefixture\n")
                 control("Reload")
                 wait(lambda: status()["excluded"]==len(order) and not status()["windows"])
                 assert control("Forget")=="true"
                 assert status()["suspended"] and status()["source"]==0
-                with sqlite3.connect(HOME/".local/state/workspace-restore/history.db") as db:
+                with sqlite3.connect(HOME/".local/state/kworkspacerecall/history.db") as db:
                     assert db.execute("SELECT count(*) FROM revisions").fetchone()[0]==0
                 print("pause, whole-application exclusion and private history clearing passed")
                 return
@@ -191,7 +191,7 @@ def session(order, seed=False, mode="normal"):
                 }""")
                 time.sleep(.55)
                 assert control("SaveNow")=="true"
-                with sqlite3.connect(HOME/".local/state/workspace-restore/history.db") as db:
+                with sqlite3.connect(HOME/".local/state/kworkspacerecall/history.db") as db:
                     data=db.execute("SELECT body FROM revisions WHERE promoted=1 ORDER BY id DESC LIMIT 1").fetchone()[0]
                     assert sorted(w["maximize"] for w in json.loads(data)["windows"].values())==[0,0,0,3]
                 return
@@ -215,7 +215,7 @@ def session(order, seed=False, mode="normal"):
                 wait(lambda: SERVICE not in bus())
                 assert KW in bus()
                 assert bus(KW,"/Scripting","org.kde.kwin.Scripting.isScriptLoaded","rememberwindowpositions")=="false"
-                procs.append(sp.Popen([BUILD/"workspace-restore-service"],stdout=out,stderr=out))
+                procs.append(sp.Popen([BUILD/"kworkspacerecall-service"],stdout=out,stderr=out))
                 wait(lambda: SERVICE in bus())
                 wait(lambda: status()["configured"] and len(status()["windows"])==len(order))
                 print("helper crash and reconnect passed")
@@ -283,7 +283,7 @@ def baseline(script_dir):
             link.parent.mkdir(parents=True,exist_ok=True)
             link.symlink_to(Path(script_dir).resolve(),target_is_directory=True)
         settings=("[Desktops]\nNumber=3\nName_1=A\nName_2=B\nName_3=C\n[Plugins]\n"
-                  "workspacerestoreEnabled=false\nrememberwindowpositionsEnabled="+str(use_script).lower()+
+                  "kworkspacerecallEnabled=false\nrememberwindowpositionsEnabled="+str(use_script).lower()+
                   "\n[Script-rememberwindowpositions]\nsessionRestore=true\nliveBackupInterval=1\n")
         (CONFIG/"kwinrc").write_text(settings)
         for seed in (True,False):

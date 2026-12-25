@@ -18,7 +18,7 @@ int main(int argc, char **argv)
     qputenv("HOME", home.path().toUtf8());
     qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
     qputenv("QT_QPA_PLATFORM", "offscreen");
-    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-workspace-restore-lab");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-kworkspacerecall-lab");
     QApplication app(argc, argv);
     QPluginLoader loader(argv[1]);
     auto *factory = qobject_cast<KPluginFactory *>(loader.instance());

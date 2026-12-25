@@ -8,4 +8,4 @@ cd "$(dirname "$0")/.."
 ctest --test-dir builddir --no-tests=error --output-on-failure
 cmake --install builddir --prefix "$PWD/local"
 # Only files from this exact installation can be removed by the companion script.
-cp builddir/install_manifest.txt local/.workspace-restore-manifest
+cp builddir/install_manifest.txt local/.kworkspacerecall-manifest

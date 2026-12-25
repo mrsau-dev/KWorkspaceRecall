@@ -238,7 +238,7 @@ class Bridge final : public Plugin
         }
     }
     const bool armed =
-        qEnvironmentVariableIntValue("WORKSPACE_RESTORE_ARMED") == 1; ///< Explicit compositor-side gate.
+        qEnvironmentVariableIntValue("KWORKSPACERECALL_ARMED") == 1; ///< Explicit compositor-side gate.
     const QString generation =
         QUuid::createUuid().toString(QUuid::WithoutBraces); ///< Random per adapter lifetime.
     qint64 epoch = 0; ///< Last observed event sequence and request correlation number.

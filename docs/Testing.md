@@ -1,5 +1,11 @@
 # Verification record and release gates
 
+## KWorkspaceRecall 0.1.1
+
+The renamed build passed a clean compilation, both CTest targets, Doxygen coverage for 86 indexed functions, signals and slots, and a staging install and removal. Three fresh Wayland restore launches checked 30 labeled placements, with all 30 passing. The separate reversed XWayland run passed 10 of 10. The state, ambiguity, intervention, crash recovery, fullscreen and privacy cases passed again. The installed plugin and helper recognized one synthetic client on a private bus and the settings module opened offscreen. No live login or restart was performed.
+
+## Original validation
+
 Development build 0.1.0. Tested engine revision `d76ce8b`. The final packaging and documentation commit retains that engine. The synthetic fixture uses one application process and ten labeled windows on three virtual desktops at 5120 × 1440 logical pixels. No real desktop, login credentials or browser history are involved.
 
 ## Reproduce
@@ -14,7 +20,7 @@ WR_XCB=1 scripts/lab.sh
 WR_BASELINE="$HOME/.local/share/kwin/scripts/rememberwindowpositions" scripts/lab.sh
 ```
 
-Always use the launcher. It creates a disposable home, XDG runtime directory and D-Bus session with no inherited display. The test driver checks the virtual KWin process ID against the bus owner. The baseline requires the indicated script directory. It loads the script through a temporary link, with Workspace Restore disabled and no helper. Only the lab configuration is edited. No real system logout or restart command is used.
+Always use the launcher. It creates a disposable home, XDG runtime directory and D-Bus session with no inherited display. The test driver checks the virtual KWin process ID against the bus owner. The baseline requires the indicated script directory. It loads the script through a temporary link, with KWorkspaceRecall disabled and no helper. Only the lab configuration is edited. No real system logout or restart command is used.
 
 ## What the measurements establish
 
@@ -46,7 +52,7 @@ An earlier state test failed because a delayed temporary title prevented the see
 | --- | ---: | ---: |
 | Bare KWin | 4/10 | 0/10 |
 | KWin with Remember Window Positions 7.0.1 | 4/10 | 0/10 |
-| KWin with Workspace Restore and approved fingerprints | 10/10 | 10/10 |
+| KWin with KWorkspaceRecall and approved fingerprints | 10/10 | 10/10 |
 
 The first two configurations had ten correct initial placements. Four labels belong on the startup desktop, so default placement alone can explain four matches. The comparison used a temporary Remember Window Positions profile with session restore enabled and a one-second backup interval. Its private settings contained ten synthetic label occurrences after closing the seed clients. The driver allowed roughly 18 seconds after reopening. The owner's configuration and ten-minute preference were not changed.
 

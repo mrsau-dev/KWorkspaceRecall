@@ -11,7 +11,7 @@
 
 ### Decision 1 — Keep the compositor independent of storage
 
-The bridge coalesces notifications into full inventories at most once per 75 ms during ordinary changes. Session state changes bypass the timer. The helper receives an asynchronous call on the user's session bus at org.kde.WorkspaceRestore, object /WorkspaceRestore, interface org.kde.WorkspaceRestore1. No SQL or synchronous bus request runs in a KWin callback.
+The bridge coalesces notifications into full inventories at most once per 75 ms during ordinary changes. Session state changes bypass the timer. The helper receives an asynchronous call on the user's session bus at org.kde.KWorkspaceRecall, object /KWorkspaceRecall, interface org.kde.KWorkspaceRecall1. No SQL or synchronous bus request runs in a KWin callback.
 
 Each inventory carries a schema version, a random generation and a monotonically increasing sequence that also identifies its reply. A new event invalidates a pending plan immediately. The helper checks the bus owner of org.kde.KWin. It rejects retired generations and non-increasing sequences. A policy handshake precedes recording. The plugin uses the same request path to resynchronize after a helper restart. Each receipt names its actual assigned slot, so late caption changes cannot silently retarget that receipt.
 

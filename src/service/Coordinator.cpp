@@ -56,7 +56,7 @@ static QString verify(const Slot &s, const Slot &actual, const QJsonObject &obse
 class Coordinator final : public QObject, protected QDBusContext
 {
     Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.kde.WorkspaceRestore1")
+    Q_CLASSINFO("D-Bus Interface", "org.kde.KWorkspaceRecall1")
   public:
     /// Open private storage and protect the previous source before accepting any events. Throws on startup failure.
     explicit Coordinator(const QString &file) : history(file), source(history.source())
@@ -463,8 +463,7 @@ class Coordinator final : public QObject, protected QDBusContext
     int delay = 15000;              ///< Configurable observation interval in milliseconds.
     int excluded = 0;               ///< Filtered client count.
     int missing = 0;                ///< Saved windows in absent application groups.
-    const bool armed =
-        qEnvironmentVariableIntValue("WORKSPACE_RESTORE_ARMED") == 1; ///< Second explicit gate.
+    const bool armed = qEnvironmentVariableIntValue("KWORKSPACERECALL_ARMED") == 1; ///< Second explicit gate.
     bool conflict = false;        ///< Competing placement script or indeterminate script state.
     bool automatic = false;       ///< Settings opt-in gated by the process environment.
     bool frozen = false;          ///< Ignore teardown after the first save notification.
@@ -486,9 +485,9 @@ int main(int argc, char **argv)
 {
     umask(0077);
     QCoreApplication app(argc, argv);
-    app.setOrganizationName("WorkspaceRestore");
+    app.setOrganizationName("KWorkspaceRecall");
     app.setApplicationName("Service");
-    auto path = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/workspace-restore";
+    auto path = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/kworkspacerecall";
     struct stat st{};
     if (!QDir().mkpath(path) || lstat(path.toLocal8Bit().constData(), &st) != 0 || !S_ISDIR(st.st_mode) ||
         st.st_uid != geteuid() || (st.st_mode & 0077))
@@ -504,7 +503,7 @@ int main(int argc, char **argv)
         Q_EMIT service.Refresh();
         return app.exec();
     } catch (...) {
-        qCritical("Workspace Restore could not open its private history.");
+        qCritical("KWorkspaceRecall could not open its private history.");
         return 5;
     }
 }

@@ -14,7 +14,7 @@
 #include <QSet>
 #include <optional>
 
-/// Workspace Restore's protocol, model, and deterministic placement policy.
+/// KWorkspaceRecall's protocol, model, and deterministic placement policy.
 namespace Restore
 {
 /// A bounded inventory prevents a corrupt checkpoint from driving unlimited work.

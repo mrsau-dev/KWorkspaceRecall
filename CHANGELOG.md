@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 — KWorkspaceRecall
+
+- Renamed Workspace Restore throughout the KWin module, settings, launcher, helper, session bus and build.
+- Added a per-user migration that preserves the SQLite history, preferences, previous placement script state and legacy command. It requires an inactive compositor bridge and never replaces the running compositor.
+- Rechecked placement with native Wayland and XWayland clients in private sessions.
+
 ## 0.1.0 — Development build
 
 - Replaced the logging probe with an asynchronous KWin 6.6.7 bridge, Qt helper and KDE settings module.
