@@ -166,6 +166,21 @@ def session(order, seed=False, mode="normal"):
             if mode!="xcb":
                 procs.append(sp.Popen([BUILD/"fixture", *map(str, order)], env=env, stdout=out, stderr=out))
             wait(lambda: len(status()["windows"])==len(order))
+            if mode=="controls":
+                control("Pause")
+                time.sleep(1.3)
+                state=status()
+                assert not state["automatic"] and not any(t["claimed"] for t in state["targets"].values())
+                cfg=CONFIG/"WorkspaceRestore/Service.conf"
+                cfg.write_text("[General]\nExclude=org.example.restorefixture\n")
+                control("Reload")
+                wait(lambda: status()["excluded"]==len(order) and not status()["windows"])
+                assert control("Forget")=="true"
+                assert status()["suspended"] and status()["source"]==0
+                with sqlite3.connect(HOME/".local/state/workspace-restore/history.db") as db:
+                    assert db.execute("SELECT count(*) FROM revisions").fetchone()[0]==0
+                print("pause, whole-application exclusion and private history clearing passed")
+                return
             if mode=="state-seed":
                 script("states", """
                 for (const w of workspace.windowList()) {
@@ -349,3 +364,4 @@ print(f"{count} virtual launches / {len(labels)*count} checked windows. Launch t
       f"median {statistics.median(durations):.3f}s p95 {sorted(durations)[math.ceil(count*.95)-1]:.3f}s")
 session([0,1,2,3],mode="state-seed")
 session([3,2,1,0],mode="states")
+session([0,1],mode="controls")

@@ -285,7 +285,8 @@ class Coordinator final : public QObject, protected QDBusContext
                 return wire(reply);
             configured = true;
             excluded = envelope.value("excluded").toInt();
-            incomplete = envelope.value("incomplete").toBool();
+            unavailable = envelope.value("unavailable").toArray();
+            incomplete = !unavailable.isEmpty();
             // A burst of disappearances is evidence of possible teardown. Never promote it automatically.
             if (live.windows.size() - current->windows.size() >= 2 ||
                 (envelope.value("frozen").toBool() && current->windows.size() < live.windows.size()))
@@ -350,6 +351,7 @@ class Coordinator final : public QObject, protected QDBusContext
         ceiling.stop();
         if (suspended || !configured || live.windows.empty())
             return;
+        // Keep a separate candidate if a previously captured slot disappeared during startup.
         write(frozen ? "freeze" : "settled", !protectedSource && !shrinking && !incomplete);
     }
     /// Query KWin only before proposing a move. Block if the competing script is loaded or its state is unknown.
@@ -414,7 +416,13 @@ class Coordinator final : public QObject, protected QDBusContext
                 reasons[id] = "reserved";
                 continue;
             }
-            if (!incomplete && !fault && (manual.contains(id) || (decideNow && (automatic || requested)))) {
+            // Unknown windows block only their own group. A fullscreen client in one app
+            // must not prevent stable windows of a different app from being restored.
+            if (unavailable.contains(actual.app) || unavailable.contains(QString())) {
+                reasons[id] = "identity pending";
+                continue;
+            }
+            if (!fault && (manual.contains(id) || (decideNow && (automatic || requested)))) {
                 if (conflict) {
                     reasons[id] = "blocked: competing script or unknown state";
                     continue;
@@ -464,6 +472,7 @@ class Coordinator final : public QObject, protected QDBusContext
     bool decideNow = false;       ///< Consume one deadline on the next fresh inventory.
     bool requested = false;       ///< User asked for one bounded restore.
     bool configured = false;      ///< Privacy handshake completed.
+    QJsonArray unavailable;       ///< Groups whose placeholders lack a normal frame.
     bool incomplete = false;      ///< At least one client has no ordinary geometry.
     bool protectedSource = false; ///< Keep tentative captures out of the next login source.
     bool shrinking = false;       ///< Burst close merits manual review.

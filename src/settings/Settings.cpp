@@ -218,6 +218,12 @@ class Settings final : public KCModule
                        : state.value("frozen").toBool()      ? tr("Saving session")
                        : state.value("automatic").toBool()   ? tr("Automatic placement")
                                                              : tr("Observation only");
+        if (state.value("conflict").toBool())
+            mode = tr("Competing script or script state unknown");
+        if (state.value("protected").toBool())
+            mode += tr(" · Source protected");
+        if (state.value("incomplete").toBool())
+            mode += tr(" · Waiting for ordinary frames");
         banner->setText(tr("%1 · Source %2 · Last save %3 · Missing %4 · Excluded %5")
                             .arg(mode)
                             .arg(state.value("source").toInteger())

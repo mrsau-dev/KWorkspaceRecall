@@ -123,10 +123,10 @@ class Bridge final : public Plugin
         Layout current;
         QJsonObject observed;
         int excluded = 0;
-        bool incomplete = false;
+        QJsonArray unavailable;
         for (auto *d : VirtualDesktopManager::self()->desktops())
             current.names[d->id()] = d->name();
-        if (!policy.isEmpty() && !policy.value("suspended").toBool())
+        if (!policy.isEmpty() && !policy.value("suspended").toBool()) {
             for (auto [w, id] : clients.asKeyValueRange()) {
                 if (w->isDeleted() || !w->isNormalWindow() || w->isTransient())
                     continue;
@@ -144,8 +144,12 @@ class Bridge final : public Plugin
                 const auto slot = sample(w, app, hint, previous);
                 if (slot)
                     cache[id] = *slot;
+                // Revocation also applies to the cached pre-fullscreen frame.
+                if (cache.contains(id) && !policy.value("hints").toArray().contains(app))
+                    cache[id].hint.clear();
                 if (!cache.contains(id) || cache.value(id).app != app) {
-                    incomplete = true;
+                    if (!unavailable.contains(app))
+                        unavailable.append(app);
                     continue;
                 }
                 current.windows[id] = cache.value(id);
@@ -154,13 +158,14 @@ class Bridge final : public Plugin
                                            {"shown", rect(w->frameGeometry())},
                                            {"receipt", receipts.value(id)}};
             }
+        }
         return {{"version", 1},
                 {"generation", generation},
                 {"seq", epoch},
                 {"layout", unpack(serialize(current))},
                 {"seen", observed},
                 {"excluded", excluded},
-                {"incomplete", incomplete},
+                {"unavailable", unavailable},
                 {"frozen", effects && effects->sessionState() != SessionState::Normal},
                 {"configured", !policy.isEmpty()}};
     }
