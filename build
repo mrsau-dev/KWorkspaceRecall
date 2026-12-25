@@ -10,3 +10,4 @@ for dir in "$i"/KF6/*; do inc+=("-I$dir"); done
 ${SDK:-/usr}/lib/qt6/libexec/moc -I$i/kwin -I$q -I$q/QtCore observer.cpp -o builddir/observer.moc
 g++ -std=c++20 -fPIC -shared "${flags[@]}" "${inc[@]}" observer.cpp -l:libkwin.so.6 -l:libQt6Core.so.6 -o builddir/kwin/plugins/restoreprobe.so
 g++ -std=c++20 "${flags[@]}" fixture.cpp -l:libQt6Gui.so.6 -l:libQt6Core.so.6 -o builddir/fixture
+g++ -std=c++20 "${flags[@]}" -I$q/QtSql test.cpp -l:libQt6Core.so.6 -l:libQt6Sql.so.6 -o builddir/test
