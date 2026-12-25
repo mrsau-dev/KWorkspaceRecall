@@ -32,9 +32,17 @@ def bus(*args):
     return sp.check_output(["qdbus6", *args], timeout=3, text=True).strip()
 
 
-def control(method):
-    """Invoke a no-argument helper method, returning its textual response or raising on failure."""
-    return bus(SERVICE, "/WorkspaceRestore", SERVICE+"1."+method)
+def confirm_owner(server):
+    """Require the actor on the private bus to be the exact virtual process that the harness started."""
+    pid = bus("org.freedesktop.DBus","/org/freedesktop/DBus",
+              "org.freedesktop.DBus.GetConnectionUnixProcessID",KW)
+    if server.poll() is not None or int(pid)!=server.pid:
+        raise RuntimeError("refusing an unexpected compositor")
+
+
+def control(method,*args):
+    """Invoke a helper method, returning its textual response or raising on failure."""
+    return bus(SERVICE, "/WorkspaceRestore", SERVICE+"1."+method,*args)
 
 
 def status():
@@ -86,7 +94,8 @@ for (const w of workspace.windowList()) {
         const ok = w.desktops.length === 1 && w.desktops[0].id === d.id &&
           Math.abs(g.x-x)<=2 && Math.abs(g.y-y)<=2 &&
           Math.abs(g.x+g.width-x-500)<=2 && Math.abs(g.y+g.height-y-356)<=2;
-        print("ORACLE", n, ok ? "PASS" : "FAIL", g.x, g.y, g.width, g.height);
+        print("ORACLE", n, ok ? "PASS" : "FAIL", g.x, g.y, g.width, g.height,
+              w.desktops.length === 1 && w.desktops[0].id===d.id ? "RIGHT":"WRONG");
     }
 }
 """
@@ -128,6 +137,8 @@ def check_freeze():
     wait(lambda: status()["last"]>checkpoint)
     set_state(1)
     wait(lambda: status()["frozen"])
+    confirm=bus(KW,"/Session","org.kde.KWin.Session.closeWaylandWindows")
+    assert confirm=="true" and len(status()["windows"])==10
     print("fullscreen, background edit, saving, cancel, automatic commit and quitting passed")
 
 
@@ -138,17 +149,61 @@ def session(order, seed=False, mode="normal"):
         with LOG.open("w") as out:
             procs.append(sp.Popen([BUILD/"workspace-restore-service"], stdout=out, stderr=out))
             wait(lambda: SERVICE in bus())
+            extra=[]
+            if mode=="xcb":
+                extra=["--xwayland","--exit-with-session",
+                       "/usr/bin/env QT_QPA_PLATFORM=xcb '"+str(BUILD/"fixture")+"' "+" ".join(map(str,order))]
             procs.append(sp.Popen(["kwin_wayland","--virtual","--width","5120","--height","1440",
-                                   "--socket","wr-test"], stdout=out, stderr=out))
+                                   "--socket","wr-test",*extra], stdout=out, stderr=out))
             wait(lambda: status()["configured"])
+            confirm_owner(procs[1])
             env = dict(os.environ, WAYLAND_DISPLAY="wr-test", QT_QPA_PLATFORM="wayland")
             if mode=="ambiguous":
                 env["AMBIGUOUS"] = "1"
-            elif not seed:
+            elif not seed and mode!="state-seed":
                 env["LATE"] = "1"
             launched=time.monotonic()
-            procs.append(sp.Popen([BUILD/"fixture", *map(str, order)], env=env, stdout=out, stderr=out))
+            if mode!="xcb":
+                procs.append(sp.Popen([BUILD/"fixture", *map(str, order)], env=env, stdout=out, stderr=out))
             wait(lambda: len(status()["windows"])==len(order))
+            if mode=="state-seed":
+                script("states", """
+                for (const w of workspace.windowList()) {
+                    if (w.captionNormal==="Synthetic-0") w.onAllDesktops=true;
+                    if (w.captionNormal==="Synthetic-1") w.minimized=true;
+                    if (w.captionNormal==="Synthetic-2") w.setMaximize(true,true);
+                    if (w.captionNormal==="Synthetic-3") w.tile=workspace.rootTile(w.output,workspace.currentDesktop).tiles[0];
+                }""")
+                time.sleep(.55)
+                assert control("SaveNow")=="true"
+                with sqlite3.connect(HOME/".local/state/workspace-restore/history.db") as db:
+                    data=db.execute("SELECT body FROM revisions WHERE promoted=1 ORDER BY id DESC LIMIT 1").fetchone()[0]
+                    assert sorted(w["maximize"] for w in json.loads(data)["windows"].values())==[0,0,0,3]
+                return
+            if mode=="states":
+                time.sleep(2)
+                script("statescheck","""
+                for (const w of workspace.windowList()) {
+                    const n=Number(w.captionNormal.split("-")[1]);
+                    const success=[w.onAllDesktops,w.minimized,Number(w.maximizeMode)===3,
+                      w.tile!==null && w.tile===workspace.rootTile(w.output,workspace.currentDesktop).tiles[0]];
+                    print("STATE",n,success[n] ? "PASS":"FAIL",w.maximizeMode, w.frameGeometry.width,w.frameGeometry.height);
+                }""")
+                wait(lambda: LOG.read_text().count("STATE")>=4)
+                assert LOG.read_text().count("PASS")==4
+                assert sum(w["reason"]=="placement verified" for w in status()["windows"].values())==4
+                print("pinned, minimized, maximized and custom tile passed")
+                return
+            if mode=="crash":
+                procs[0].kill()
+                procs[0].wait()
+                wait(lambda: SERVICE not in bus())
+                assert KW in bus()
+                assert bus(KW,"/Scripting","org.kde.kwin.Scripting.isScriptLoaded","rememberwindowpositions")=="false"
+                procs.append(sp.Popen([BUILD/"workspace-restore-service"],stdout=out,stderr=out))
+                wait(lambda: SERVICE in bus())
+                wait(lambda: status()["configured"] and len(status()["windows"])==len(order))
+                print("helper crash and reconnect passed")
             if seed:
                 script("seed", "const SEED=true;"+ORACLE)
                 wait(lambda: len({tuple(w["desktops"]) for w in status()["windows"].values()})==3)
@@ -157,7 +212,15 @@ def session(order, seed=False, mode="normal"):
                 time.sleep(1.25)
                 assert all(w["reason"]=="ambiguous" for w in status()["windows"].values())
                 assert status()["protected"]
-                print("ambiguous windows skipped")
+                state=status()
+                assert state["missing"]==8
+                handle=next(iter(state["windows"]))
+                slot=next(iter(state["targets"]))
+                assert control("Assign",handle,slot)=="true"
+                wait(lambda: status()["windows"][handle]["reason"]=="placement verified")
+                assert status()["targets"][slot]["claimed"]
+                assert control("Assign",handle,slot)=="false"
+                print("ambiguous windows skipped, explicit assignment verified")
                 return
             elif mode=="manual":
                 script("intervene", """
@@ -180,7 +243,7 @@ def session(order, seed=False, mode="normal"):
             assert sorted(int(line[0]) for line in lines)==sorted(order)
             assert all(line[1]=="PASS" for line in lines), lines
             assert not status()["error"]
-            if seed:
+            if seed and mode!="xcb":
                 check_freeze()
             else:
                 set_state(1)
@@ -197,12 +260,83 @@ def session(order, seed=False, mode="normal"):
         wait(lambda: KW not in bus() and SERVICE not in bus())
 
 
+def baseline(script_dir):
+    """Compare a bare virtual KWin with an optional local script. Never start our helper or enable our plugin."""
+    link=HOME/".local/share/kwin/scripts/rememberwindowpositions"
+    for use_script in (False,True):
+        if use_script:
+            link.parent.mkdir(parents=True,exist_ok=True)
+            link.symlink_to(Path(script_dir).resolve(),target_is_directory=True)
+        settings=("[Desktops]\nNumber=3\nName_1=A\nName_2=B\nName_3=C\n[Plugins]\n"
+                  "workspacerestoreEnabled=false\nrememberwindowpositionsEnabled="+str(use_script).lower()+
+                  "\n[Script-rememberwindowpositions]\nsessionRestore=true\nliveBackupInterval=1\n")
+        (CONFIG/"kwinrc").write_text(settings)
+        for seed in (True,False):
+            with LOG.open("w") as out:
+                server=sp.Popen(["kwin_wayland","--virtual","--width","5120","--height","1440",
+                                 "--socket","wr-test"],stdout=out,stderr=out)
+                client=None
+                try:
+                    wait(lambda: KW in bus())
+                    confirm_owner(server)
+                    time.sleep(.4)
+                    assert SERVICE not in bus()
+                    assert bus(KW,"/Scripting","org.kde.kwin.Scripting.isScriptLoaded",
+                               "rememberwindowpositions")==str(use_script).lower()
+                    env=dict(os.environ,WAYLAND_DISPLAY="wr-test",QT_QPA_PLATFORM="wayland")
+                    labels=list(range(10))
+                    if not seed:
+                        labels.reverse()
+                        env["LATE"]="1"
+                    client=sp.Popen([BUILD/"fixture", *map(str,labels)], env=env,stdout=out,stderr=out)
+                    time.sleep(1)
+                    if seed:
+                        script("seed","const SEED=true;"+ORACLE)
+                    time.sleep(2 if seed or not use_script else 17)
+                    script("verify","const SEED=false;"+ORACLE)
+                    wait(lambda: LOG.read_text().count("ORACLE")>=10)
+                    lines=[line for line in LOG.read_text().splitlines() if "ORACLE " in line]
+                    correct=sum(" PASS " in line for line in lines)
+                    assert len(lines)==10 and (not seed or correct==10)
+                    print("RWP" if use_script else "KWin alone","seed" if seed else "restore",correct,"of 10 exact,",sum("RIGHT" in l for l in lines),"correct desktops")
+                    confirm_owner(server)
+                    set_state(1)
+                    assert bus(KW,"/Session","org.kde.KWin.Session.closeWaylandWindows")=="true"
+                    bus(KW, "/Session", "org.kde.KWin.Session.quit")
+                    server.wait(4)
+                except Exception:
+                    print(LOG.read_text()[-1200:])
+                    raise
+                finally:
+                    stop(server)
+                    if client:
+                        stop(client)
+                    wait(lambda: KW not in bus())
+                    if use_script and seed:
+                        settings=[f for f in CONFIG.rglob("*") if f.is_file()]
+                        print("Saved synthetic label evidence:",[(f.name, f.read_bytes().lower().count(b"synthetic")) for f in settings])
+
+
+if os.environ.get("WR_BASELINE"):
+    baseline(os.environ["WR_BASELINE"])
+    sys.exit(0)
+
 count = int(sys.argv[1])
 assert 1 <= count <= 100
 labels = list(range(10))
+if os.environ.get("WR_XCB"):
+    session(labels,seed=True,mode="xcb")
+    session(list(reversed(labels)),mode="xcb")
+    sys.exit(0)
+if os.environ.get("WR_STATES"):
+    session([0,1,2,3],mode="state-seed")
+    session([3,2,1,0],mode="states")
+    sys.exit(0)
 session(labels, seed=True)
 session([0,1],mode="ambiguous")
 session(labels,mode="manual")
+session(labels,mode="crash")
+durations.clear()
 rng = random.Random(42)
 for cycle in range(count):
     if cycle==0:
@@ -213,3 +347,5 @@ for cycle in range(count):
 
 print(f"{count} virtual launches / {len(labels)*count} checked windows. Launch to helper confirmation "
       f"median {statistics.median(durations):.3f}s p95 {sorted(durations)[math.ceil(count*.95)-1]:.3f}s")
+session([0,1,2,3],mode="state-seed")
+session([3,2,1,0],mode="states")

@@ -126,32 +126,34 @@ class Bridge final : public Plugin
         bool incomplete = false;
         for (auto *d : VirtualDesktopManager::self()->desktops())
             current.names[d->id()] = d->name();
-        for (auto [w, id] : clients.asKeyValueRange()) {
-            if (w->isDeleted() || !w->isNormalWindow() || w->isTransient())
-                continue;
-            auto app = normalize(w->desktopFileName());
-            if (app.isEmpty())
-                app = normalize(w->resourceClass());
-            if (policy.value("exclude").toArray().contains(app)) {
-                ++excluded;
-                cache.remove(id);
-                continue;
+        if (!policy.isEmpty() && !policy.value("suspended").toBool())
+            for (auto [w, id] : clients.asKeyValueRange()) {
+                if (w->isDeleted() || !w->isNormalWindow() || w->isTransient())
+                    continue;
+                auto app = normalize(w->desktopFileName());
+                if (app.isEmpty())
+                    app = normalize(w->resourceClass());
+                if (policy.value("exclude").toArray().contains(app)) {
+                    ++excluded;
+                    cache.remove(id);
+                    continue;
+                }
+                const auto hint = digest(w, app);
+                const auto previous =
+                    cache.contains(id) ? std::optional<Slot>(cache.value(id)) : std::nullopt;
+                const auto slot = sample(w, app, hint, previous);
+                if (slot)
+                    cache[id] = *slot;
+                if (!cache.contains(id) || cache.value(id).app != app) {
+                    incomplete = true;
+                    continue;
+                }
+                current.windows[id] = cache.value(id);
+                observed[id] = QJsonObject{{"controlled", controlled.contains(id)},
+                                           {"blocked", !slot.has_value()},
+                                           {"shown", rect(w->frameGeometry())},
+                                           {"receipt", receipts.value(id)}};
             }
-            const auto hint = digest(w, app);
-            const auto previous = cache.contains(id) ? std::optional<Slot>(cache.value(id)) : std::nullopt;
-            const auto slot = sample(w, app, hint, previous);
-            if (slot)
-                cache[id] = *slot;
-            if (!cache.contains(id) || cache.value(id).app != app) {
-                incomplete = true;
-                continue;
-            }
-            current.windows[id] = cache.value(id);
-            observed[id] = QJsonObject{{"controlled", controlled.contains(id)},
-                                       {"blocked", !slot.has_value()},
-                                       {"shown", rect(w->frameGeometry())},
-                                       {"receipt", receipts.value(id)}};
-        }
         return {{"version", 1},
                 {"generation", generation},
                 {"seq", epoch},
@@ -197,6 +199,10 @@ class Bridge final : public Plugin
             const auto config = response.value("policy").toObject();
             if (config != policy) {
                 policy = config;
+                if (policy.value("suspended").toBool()) {
+                    cache.clear();
+                    receipts = {};
+                }
                 dirty();
                 return;
             }
@@ -206,12 +212,16 @@ class Bridge final : public Plugin
             for (auto i = moves.begin(); i != moves.end(); ++i) {
                 const auto id = i.key();
                 auto *w = clients.key(id, nullptr);
-                auto target = decode(i.value().toObject());
+                auto command = i.value().toObject();
+                auto target = decode(command.value("target").toObject());
+                if (command.value("slot").toString().isEmpty())
+                    continue;
                 if (!w || !target || controlled.contains(id) || receipts.contains(id) ||
                     !cache.contains(id) || cache.value(id).app != target->app)
                     continue;
                 applying = w;
-                const auto receipt = place(w, *target);
+                auto receipt = place(w, *target);
+                receipt["slot"] = command.value("slot");
                 applying = nullptr;
                 if (clients.contains(w))
                     receipts[id] = receipt;

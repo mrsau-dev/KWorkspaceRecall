@@ -16,6 +16,8 @@ Decisions match(const Layout &saved, const Layout &live, const QSet<QString> &co
     for (const auto &s : live.windows)
         ++liveCount[s.app];
 
+    for (auto [app, count] : savedCount.asKeyValueRange())
+        result.missingCount += std::max(0, count - liveCount.value(app));
     for (auto [id, target] : saved.windows.asKeyValueRange()) {
         if (!liveCount.value(target.app))
             result.missing.insert(id);

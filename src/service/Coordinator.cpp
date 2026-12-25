@@ -10,6 +10,7 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusContext>
+#include <QDBusReply>
 #include <QDir>
 #include <QSettings>
 #include <QStandardPaths>
@@ -88,6 +89,8 @@ class Coordinator final : public QObject, protected QDBusContext
                   {"hints", apps(settings.value("Hints").toStringList())}};
         delay = std::clamp(settings.value("WaitMs", 15000).toInt(), 500, 60000);
         automatic = settings.value("Automatic", false).toBool() && armed;
+        suspended = settings.value("Suspended", false).toBool();
+        policy["suspended"] = suspended;
         configured = false;
         Q_EMIT Refresh();
     }
@@ -95,6 +98,7 @@ class Coordinator final : public QObject, protected QDBusContext
     void Pause() noexcept
     {
         automatic = false;
+        requested = false;
         decideNow = false;
         deadline.stop();
         manual.clear();
@@ -134,6 +138,8 @@ class Coordinator final : public QObject, protected QDBusContext
             return false;
         try {
             source = history.source();
+            claims.clear();
+            shrinking = false;
             protectedSource = false;
             started = true;
             deadline.stop();
@@ -149,6 +155,7 @@ class Coordinator final : public QObject, protected QDBusContext
     {
         Pause();
         suspended = true;
+        QSettings().setValue("Suspended", true);
         try {
             history.clear();
             source = {};
@@ -169,13 +176,15 @@ class Coordinator final : public QObject, protected QDBusContext
     /// Resume observation only after an explicit user request. Never enables placement.
     void ResumeCapture() noexcept
     {
-        suspended = false;
-        Q_EMIT Refresh();
+        QSettings().setValue("Suspended", false);
+        Reload();
     }
     /// Return a local report with application IDs, ephemeral handles, reasons and destinations. No title fingerprints.
     QString Status() const
     {
-        QJsonObject rows, targets;
+        QJsonObject rows, targets, names;
+        for (auto [id, name] : live.names.asKeyValueRange())
+            names[id] = name;
         for (auto [id, s] : live.windows.asKeyValueRange()) {
             auto obs = seen.value(id).toObject();
             rows[id] = QJsonObject{{"app", s.app},
@@ -193,7 +202,7 @@ class Coordinator final : public QObject, protected QDBusContext
                                       {"claimed", claims.values().contains(id)}};
         }
         return QString::fromUtf8(wire({{"source", source.id},
-                                       {"names", unpack(serialize(live)).value("names")},
+                                       {"names", names},
                                        {"sourceTime", source.timestamp},
                                        {"last", last},
                                        {"lastTime", lastTime},
@@ -208,6 +217,7 @@ class Coordinator final : public QObject, protected QDBusContext
                                        {"missing", missing},
                                        {"windows", rows},
                                        {"targets", targets},
+                                       {"conflict", conflict},
                                        {"protected", protectedSource}}));
     }
     /**
@@ -269,19 +279,23 @@ class Coordinator final : public QObject, protected QDBusContext
                 if (!policy.value("hints").toArray().contains(s.app) && !s.hint.isEmpty())
                     return wire(reply);
             }
+            if (frozen && !envelope.value("frozen").toBool() && protectedSource && !settle.isActive())
+                started = false;
             if (frozen && envelope.value("frozen").toBool())
                 return wire(reply);
             configured = true;
             excluded = envelope.value("excluded").toInt();
             incomplete = envelope.value("incomplete").toBool();
             // A burst of disappearances is evidence of possible teardown. Never promote it automatically.
-            if (live.windows.size() - current->windows.size() >= 2)
+            if (live.windows.size() - current->windows.size() >= 2 ||
+                (envelope.value("frozen").toBool() && current->windows.size() < live.windows.size()))
                 shrinking = true;
             live = *current;
             seen = observations;
             frozen = envelope.value("frozen").toBool();
             if (frozen) {
                 deadline.stop();
+                requested = false;
                 decideNow = false;
                 manual.clear();
                 flush();
@@ -338,6 +352,15 @@ class Coordinator final : public QObject, protected QDBusContext
             return;
         write(frozen ? "freeze" : "settled", !protectedSource && !shrinking && !incomplete);
     }
+    /// Query KWin only before proposing a move. Block if the competing script is loaded or its state is unknown.
+    bool conflictDetected() const
+    {
+        auto q = QDBusMessage::createMethodCall("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
+                                                "isScriptLoaded");
+        q << QStringLiteral("rememberwindowpositions");
+        QDBusReply<bool> result = QDBusConnection::sessionBus().call(q, QDBus::Block, 300);
+        return !result.isValid() || result.value();
+    }
     /// Compute one plan on the helper thread. No command is issued twice. Propagate allocation failures to Inventory.
     QJsonObject plan()
     {
@@ -353,7 +376,9 @@ class Coordinator final : public QObject, protected QDBusContext
                 ++i;
         }
         auto decisions = match(eligible, live, controlled);
-        missing = decisions.missing.size();
+        missing = decisions.missingCount;
+        if ((decideNow && (automatic || requested)) || !manual.empty())
+            conflict = conflictDetected();
         reasons = decisions.reasons;
         QJsonObject moves;
         int verified = 0;
@@ -365,7 +390,11 @@ class Coordinator final : public QObject, protected QDBusContext
                 reasons[id] = "fullscreen or transition";
                 continue;
             }
-            auto selected = claims.value(id, manual.value(id, decisions.pairs.value(id)));
+            // A receipt names the exact approved slot. Recomputing it from a mutable title
+            // could certify a different window after an explicit manual assignment.
+            auto receipt = obs.value("receipt").toObject();
+            auto selected = receipt.isEmpty() ? manual.value(id, decisions.pairs.value(id))
+                                              : receipt.value("slot").toString();
             if (selected.isEmpty() || !eligible.windows.contains(selected))
                 continue;
             auto target = eligible.windows.value(selected);
@@ -380,12 +409,17 @@ class Coordinator final : public QObject, protected QDBusContext
                     ++verified;
                 continue;
             }
-            if (claims.values().contains(selected)) {
+            if (claims.values().contains(selected) ||
+                (!manual.contains(id) && manual.values().contains(selected))) {
                 reasons[id] = "reserved";
                 continue;
             }
             if (!incomplete && !fault && (manual.contains(id) || (decideNow && (automatic || requested)))) {
-                moves[id] = encode(target);
+                if (conflict) {
+                    reasons[id] = "blocked: competing script or unknown state";
+                    continue;
+                }
+                moves[id] = QJsonObject{{"slot", selected}, {"target", encode(target)}};
                 reasons[id] = "requested";
             } else
                 reasons[id] = "dry run: " + decisions.reasons.value(id);
@@ -423,6 +457,7 @@ class Coordinator final : public QObject, protected QDBusContext
     int missing = 0;                ///< Saved windows in absent application groups.
     const bool armed =
         qEnvironmentVariableIntValue("WORKSPACE_RESTORE_ARMED") == 1; ///< Second explicit gate.
+    bool conflict = false;        ///< Competing placement script or indeterminate script state.
     bool automatic = false;       ///< Settings opt-in gated by the process environment.
     bool frozen = false;          ///< Ignore teardown after the first save notification.
     bool started = false;         ///< Start the observation period only once per generation.

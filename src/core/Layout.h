@@ -76,7 +76,8 @@ struct Layout {
 struct Decisions {
     QMap<QString, QString> pairs;   ///< Live handle to reserved saved slot.
     QMap<QString, QString> reasons; ///< Disposition per live handle.
-    QSet<QString> missing;          ///< Saved slots without any compatible live group.
+    int missingCount = 0;  ///< Count deficits per application without guessing which duplicate is absent.
+    QSet<QString> missing; ///< Saved slots without any compatible live group.
 };
 
 /// Return whether a rectangle is finite, positive-sized and inside the supported coordinate range. Pure.

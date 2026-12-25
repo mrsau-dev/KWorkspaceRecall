@@ -9,5 +9,5 @@ root="$(mktemp -d)"
 trap 'rm -rf -- "$root"' EXIT
 mkdir -m 700 "$root/runtime"
 env -i PATH=/usr/bin LANG=C.UTF-8 HOME="$root" XDG_RUNTIME_DIR="$root/runtime" \
-    QT_PLUGIN_PATH="$PWD/builddir" WORKSPACE_RESTORE_ARMED=1 WR_PRIVATE="$root" \
+    QT_PLUGIN_PATH="$PWD/builddir" WORKSPACE_RESTORE_ARMED=1 WR_PRIVATE="$root" WR_XCB="${WR_XCB:-}" WR_BASELINE="${WR_BASELINE:-}" WR_STATES="${WR_STATES:-}" \
     dbus-run-session -- python3 -u tests/lab.py "${1:-1}"
