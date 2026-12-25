@@ -10,7 +10,9 @@
 
 /// Single helper thread only. Keys are ephemeral handles within one generation.
 struct Slot {
-    QString app, key, desktop; ///< Approved application, validated persistent identity and desktop ID.
+    QString app; ///< Approved application.
+    QString key; ///< Validated persistent identity.
+    QString desktop; ///< Desktop ID.
     QRectF frame; ///< Last ordinary logical frame.
     bool controlled=false; ///< Manual intervention in this generation.
 };
