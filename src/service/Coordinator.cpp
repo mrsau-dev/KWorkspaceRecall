@@ -193,6 +193,7 @@ class Coordinator final : public QObject, protected QDBusContext
                                       {"claimed", claims.values().contains(id)}};
         }
         return QString::fromUtf8(wire({{"source", source.id},
+                                       {"names", unpack(serialize(live)).value("names")},
                                        {"sourceTime", source.timestamp},
                                        {"last", last},
                                        {"lastTime", lastTime},

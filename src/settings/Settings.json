@@ -1,0 +1,8 @@
+{
+    "KPlugin": {
+        "Name": "Workspace Restore",
+        "Description": "Observe reopened windows and review placement decisions",
+        "Icon": "preferences-desktop-virtual"
+    },
+    "X-KDE-System-Settings-Parent-Category": "windowmanagement"
+}

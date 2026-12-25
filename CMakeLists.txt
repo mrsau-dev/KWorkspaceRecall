@@ -77,3 +77,15 @@ set_target_properties(workspacerestore PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIREC
 add_executable(workspace-restore-service src/service/Coordinator.cpp)
 meta(workspace-restore-service src/service/Coordinator.cpp)
 target_link_libraries(workspace-restore-service PRIVATE history -l:libQt6DBus.so.6)
+
+add_library(kcm_workspacerestore MODULE src/settings/Settings.cpp)
+meta(kcm_workspacerestore src/settings/Settings.cpp src/settings/Settings.json)
+set(kcm_libs -l:libKF6KCMUtils.so.6 -l:libKF6KCMUtilsCore.so.6 -l:libKF6CoreAddons.so.6
+    -l:libQt6Widgets.so.6 -l:libQt6Gui.so.6 -l:libQt6DBus.so.6 -l:libQt6Core.so.6)
+target_link_libraries(kcm_workspacerestore PRIVATE ${kcm_libs})
+target_link_options(kcm_workspacerestore PRIVATE -Wl,-z,defs)
+set_target_properties(kcm_workspacerestore PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY
+    "${CMAKE_BINARY_DIR}/plasma/kcms/systemsettings")
+add_executable(settings-test tests/SettingsTest.cpp)
+target_link_libraries(settings-test PRIVATE ${kcm_libs})
+add_test(NAME settings COMMAND settings-test $<TARGET_FILE:kcm_workspacerestore>)
