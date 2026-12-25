@@ -1,0 +1,56 @@
+cmake_minimum_required(VERSION 3.24)
+file(STRINGS VERSION release LIMIT_COUNT 1)
+project(WorkspaceRestore VERSION ${release} LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+enable_testing()
+
+# Allow an extracted development kit with missing absolute CMake imports.
+# Link against this machine's runtime SONAMEs, never libraries from the kit.
+set(SDK "/usr" CACHE PATH "Root containing include/ and lib/qt6/libexec/moc")
+set(qt "${SDK}/include/${CMAKE_LIBRARY_ARCHITECTURE}/qt6")
+set(kf "${SDK}/include/KF6")
+set(kw "${SDK}/include/kwin")
+set(moc "${SDK}/lib/qt6/libexec/moc")
+if(NOT EXISTS "${moc}")
+    message(FATAL_ERROR "Set SDK to a Qt 6 development prefix")
+endif()
+add_compile_options(-Wall -Wextra -Wpedantic)
+include_directories(src)
+include_directories(SYSTEM "${SDK}/include" "${qt}" "${kw}")
+foreach(part Core Gui Widgets DBus Test Sql OpenGL)
+    include_directories(SYSTEM "${qt}/Qt${part}")
+endforeach()
+foreach(part KConfig KConfigCore KConfigGui KCoreAddons KWindowSystem KCMUtils KCMUtilsCore KWidgetsAddons KI18n KConfigWidgets KGlobalAccel)
+    include_directories(SYSTEM "${kf}/${part}")
+endforeach()
+
+# Generate moc files next to the target build products, never in source.
+# Arguments are a target and the translation unit containing Q_OBJECT.
+function(meta target source)
+    get_filename_component(stem "${source}" NAME_WE)
+    set(out "${CMAKE_CURRENT_BINARY_DIR}/${stem}.moc")
+    add_custom_command(OUTPUT "${out}"
+        COMMAND "${moc}" "-I${kw}" "-I${qt}" "-I${qt}/QtCore"
+                "-I${kf}/KCoreAddons" "-I${kf}/KCMUtils"
+                "${CMAKE_SOURCE_DIR}/${source}" -o "${out}"
+        DEPENDS "${source}" ${ARGN} VERBATIM)
+    target_sources(${target} PRIVATE "${out}")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+endfunction()
+
+find_program(DOXYGEN doxygen REQUIRED)
+add_custom_target(docs COMMAND "${DOXYGEN}" "${CMAKE_SOURCE_DIR}/Doxyfile"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+add_executable(core-test test.cpp)
+target_link_libraries(core-test PRIVATE -l:libQt6Core.so.6 -l:libQt6Sql.so.6)
+add_test(NAME core COMMAND core-test)
+add_executable(fixture fixture.cpp)
+target_link_libraries(fixture PRIVATE -l:libQt6Gui.so.6 -l:libQt6Core.so.6)
+add_library(restoreprobe MODULE observer.cpp)
+meta(restoreprobe observer.cpp probe.json)
+target_link_libraries(restoreprobe PRIVATE -l:libkwin.so.6 -l:libQt6Core.so.6)
+set_target_properties(restoreprobe PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/kwin/plugins")

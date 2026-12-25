@@ -3,3 +3,9 @@ builddir/
 *.log
 *.sqlite*
 sdk/
+/build*/
+/local/
+/.cache/
+*.jsonl
+*.db-*
+*.user
