@@ -1,29 +1,44 @@
-# Workspace Restore 0.0.1
+# Workspace Restore
 
-Research prototype for Kubuntu x86-64, KWin 6.6.7 and Qt 6.10.2. No automatic placement. Never install this probe in a login session. It writes synthetic geometry diagnostics inline for timing experiments.
+**0.1.0 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
 
-## Reproduce
+Restore the desktop, output, frame, tile and state of windows that KDE or an application reopens. Every eligible normal application window goes through the same policy. KDE remains responsible for launching applications.
 
-Use Bash, GCC 15, matching kwin-dev and dependencies, Qt 6 base development tools, Qt Wayland, Qt SQLite driver, D-Bus and Doxygen. Set SDK to the extracted usr directory for a private SDK or omit for system headers. Run from this repository.
+**Start in the private lab.** Nothing in the build or staging scripts registers a login service, edits the user's KWin configuration, or enables a placement engine. The native plugin uses private compositor APIs. Live deployment awaits owner approval and the checks in [Testing](docs/Testing.md).
 
-    bash build
-    builddir/test
-    doxygen Doxyfile
-    bash probe
+## First run
 
-The build checks the header version. Verify the runtime with dpkg-query -W kwin-wayland before running. No install target or startup registration exists. Remove generated files with rm -r -- builddir from this directory. The probe uses a temporary HOME and private bus. No script settings need rollback.
+Use a matching x86-64 Qt 6 and KWin development environment, CMake 3.24+, Make, GCC with C++20, Doxygen, Python 3, Qt Test, Qt SQL with SQLite, Qt DBus, Qt Wayland and KDE Frameworks 6 KCMUtils. The lab also needs dbus-run-session, qdbus6, kwin_wayland and a functioning virtual backend.
 
-## Evidence and decisions
+Ubuntu's kwin-dev package omits private tile headers. Extract the matching KWin 6.6.7 source externally. The build reads those headers without compiling upstream sources. Set SDK to the prefix containing include/kwin, include/KF6, the multiarch Qt headers and lib/qt6/libexec/moc. It defaults to /usr. For example, from this repository with the matching source in a sibling directory, run
 
-The virtual run reported three desktops. Two native Wayland surfaces came from one process. The first frame changed from 700×536 to 5120×1440 with requested fullscreen true and actual false. Actual then became true. The second frame changed from 800×636 to 900×686. On exit the first returned to 700×536 while actual was still true, followed by both flags false. Repeat and inspect PROBE lines manually. The launcher exit code alone cannot certify plugin loading.
+```bash
+scripts/build.sh -DKWIN_SOURCE="$PWD/../kwin-6.6.7"
+scripts/lab.sh 1
+```
 
-Observe Workspace::windowAdded and enumerate windows at load. Window::frameGeometryChanged can precede fullScreenChanged. Suppress samples while either flag is true. Internal UUIDs correlate events only within this run. First-buffer ordering and persistent identity remain unknown.
+The build runs CTest and Doxygen. Open [generated API reference](builddir/docs/html/index.html) after building. See [development and packaging](docs/Development.md) for toolchain details and rollback.
 
-The observer and offline helper code are separate experiments. No transport connects them. Only the helper side uses Qt SQL. An explicit revision number protects reads across later commits. Tests inject freeze and cancellation, invalid late rows and synthetic keys. A real service still needs durable source selection, close handling, bounded history, migration, generation checks and full resync. Manual intervention before the first ordinary sample needs a separate cancellation record. The current matcher assumes trusted keys and a complete inventory. Never feed it titles as keys.
+## How placement works
 
-## Remaining tests in order
+1. The user service opens its private SQLite history and protects the last promoted layout.
+2. The plugin enumerates windows on all desktops. It keeps a normal frame for each window through fullscreen changes. It never toggles fullscreen or asks KTileLock to change modes.
+3. After an observation period, the helper evaluates all eligible windows together. It uses application identity, role and optional title fingerprints. Application-only matching requires exactly one saved and one live window in the group.
+4. Uncertain pairs stay in place. Moving a window manually vetoes automatic placement. The review control supports an explicit assignment.
+5. The plugin applies one accepted request per handle. The helper compares the observed desktop, output, state, tile and frame against the expected result. A verified placement does not prove that a real document was identified correctly.
 
-1. Instrument isolated plasma-workspace 6.6.7 logout and cancellation against window removal and helper exit. The current private bus runs KWin alone. Never invoke logout on the owner's bus.
-2. Verify XWayland, first-buffer timing, late arrivals and confined Tile Fullscreen. Connect asynchronous capture and test interrupted writes before enabling moves.
-3. Compare KDE alone, Remember Window Positions alone with KDE, then the new engine alone with KDE in disposable profiles. Prelabel ten windows across three desktops. Record missing launches separately. Repeat 30 actual restarts, check independent identity, desktop, two-pixel edge tolerance and placement latency. Test ambiguity, manual cancellation, pinned and minimized states, changed tiles and disconnected displays.
-4. Add settings, exclusions, diagnostics, pause and console rollback before requesting approval for real login tests. Preserve the previous script state. Require three approved logins including restart and fullscreen shutdown.
+The default observation period is **15 seconds**, adjustable from 500 ms to 60 seconds. The lab uses 900 ms. Automatic placement and title matching default to off. Different applications may expose different identity evidence. Multiple otherwise identical windows can remain ambiguous.
+
+## Where to look
+
+| Question | Start here |
+| --- | --- |
+| Why guard both fullscreen states? | [Capture and geometry](src/core/Layout.cpp) |
+| How does the engine avoid swaps? | [Matcher](src/core/Matcher.cpp) |
+| Which code can move a window? | [KWin adapter](src/kwin/Placement.cpp) |
+| What happens during login or logout? | [Helper](src/service/Coordinator.cpp) and [decisions](docs/Architecture.md) |
+| How are revisions protected? | [SQLite history](src/storage/History.cpp) |
+| What can I configure? | [Settings, privacy and recovery](docs/Controls.md) |
+| Which tests were run? | [Results and manual checks](docs/Testing.md) |
+
+Known limits include real Plasma shutdown timing, physical display changes, KTileLock confined fullscreen, and real login performance. The prototype does not restore process memory, unsaved buffers, tabs or terminal commands.

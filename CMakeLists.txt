@@ -44,6 +44,7 @@ endfunction()
 
 find_program(DOXYGEN doxygen REQUIRED)
 add_custom_target(docs COMMAND "${DOXYGEN}" "${CMAKE_SOURCE_DIR}/Doxyfile"
+    COMMAND python3 scripts/check-docs.py
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_library(model STATIC src/core/Layout.cpp src/core/Matcher.cpp)
 target_link_libraries(model PUBLIC -l:libQt6Core.so.6)
@@ -59,6 +60,9 @@ target_link_libraries(fixture PRIVATE -l:libQt6Gui.so.6 -l:libQt6Core.so.6)
 # KWin's development package omits its tile types. Use matching upstream
 # headers only, never vendor private class definitions or link copied code.
 set(KWIN_SOURCE "" CACHE PATH "KWin 6.6.7 source tree (contains src/tiles)")
+if(NOT EXISTS "${KWIN_SOURCE}/CMakeLists.txt")
+    message(FATAL_ERROR "Set -DKWIN_SOURCE=/path/to/kwin-6.6.7 for private tile headers")
+endif()
 file(STRINGS "${KWIN_SOURCE}/CMakeLists.txt" source_version REGEX "^set\\(PROJECT_VERSION ")
 if(NOT source_version MATCHES "6\\.6\\.7\"")
     message(FATAL_ERROR "Use the exact KWin 6.6.7 source tree")
@@ -89,3 +93,15 @@ set_target_properties(kcm_workspacerestore PROPERTIES PREFIX "" LIBRARY_OUTPUT_D
 add_executable(settings-test tests/SettingsTest.cpp)
 target_link_libraries(settings-test PRIVATE ${kcm_libs})
 add_test(NAME settings COMMAND settings-test $<TARGET_FILE:kcm_workspacerestore>)
+
+# Install into a staging prefix only during development. No service or KWin autostart.
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+    set(CMAKE_INSTALL_PREFIX "${CMAKE_SOURCE_DIR}/local" CACHE PATH "Package root" FORCE)
+endif()
+set(plugin_root "lib/${CMAKE_LIBRARY_ARCHITECTURE}/qt6/plugins")
+install(TARGETS workspacerestore LIBRARY DESTINATION "${plugin_root}/kwin/plugins")
+install(TARGETS kcm_workspacerestore LIBRARY DESTINATION "${plugin_root}/plasma/kcms/systemsettings")
+install(TARGETS workspace-restore-service RUNTIME DESTINATION bin)
+install(FILES packaging/org.kde.WorkspaceRestore.desktop DESTINATION share/applications)
+install(FILES VERSION README.md CHANGELOG.md DESTINATION share/doc/workspace-restore)
+install(DIRECTORY docs/ DESTINATION share/doc/workspace-restore)

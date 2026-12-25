@@ -1,0 +1,39 @@
+# Build, review and package
+
+## Matching inputs
+
+The verified toolchain used Kubuntu 26.04 x86-64, kwin-wayland and plasma-workspace 4:6.6.7-0ubuntu0.1, Qt 6.10.2, KDE Frameworks 6.24, GCC 15.2, CMake 4.2.3 and Doxygen 1.15. Private KWin interfaces can change between patch releases. The build checks the installed SDK version macro and the source tree version. The module embeds KWin's factory IID. The lab and stage scripts check the installed kwin-wayland package. A different version requires a fresh adapter review and rebuild.
+
+Typical Ubuntu build packages include build-essential, cmake, doxygen, graphviz, kwin-dev, qt6-base-dev, qt6-base-dev-tools, libqt6sql6-sqlite and libkf6kcmutils-dev. Use an external matching source tree for src/tiles. A configured Ubuntu source repository can supply the source with `apt-get source kwin=4:6.6.7-0ubuntu0.1` from a separate development directory. No administrator access is required for the build. When using extracted development headers, ensure the running system has the corresponding shared libraries and SQL driver.
+
+From the repository root run
+
+```bash
+export SDK=/usr
+scripts/build.sh -DKWIN_SOURCE=/path/to/kwin-6.6.7
+ctest --test-dir builddir --output-on-failure
+scripts/lint.sh
+```
+
+Replace the source path with the matching checkout. SDK points at the prefix containing include and lib. The CMake cache retains KWIN_SOURCE across subsequent builds. The build uses runtime SONAMEs and generates Qt meta-object files separately to support an extracted SDK without installing development packages into the running desktop.
+
+The lint script requires clang-format-21, clang-tidy-21 and Clang's built-in headers. For extracted Clang tools, pass `--extra-arg=-resource-dir=/path/to/usr/lib/llvm-21/lib/clang/21`. The selected checks cover potential use after move, dangling handles, integer division, nullptr and unnecessary copies. Passing those checks is limited evidence.
+
+## Documentation
+
+The docs target runs Doxygen with private and static extraction and warnings as errors, then validates active XML entries using scripts/check-docs.py. Read builddir/docs/html/index.html locally. The checker covers indexed C++ functions, slots and signals. Python driver functions use docstrings. Bash launchers state their behavior at the top. Generated Qt code remains outside the repository.
+
+## Package rehearsal
+
+```bash
+scripts/install.sh
+scripts/uninstall.sh
+```
+
+Installation stages the Qt helper, version-specific module, settings plugin, launcher and documentation under local/ inside the repository. Removal validates paths and deletes only files recorded in its manifest. An existing prefix is refused. Do not run either step with sudo.
+
+The stage is intentionally inactive. The lab adds a private Qt plugin path, turns on only its own test plugin, starts the helper on a disposable session bus and supplies the explicit placement gate to both processes. A manual desktop installation, autostart, and replacement of another placement engine require separate owner approval. No privileged daemon, release tag, publication or system package is created.
+
+## Storage compatibility
+
+This is the first persistent schema. The former feasibility test used temporary files and had no deployed database. Empty schema 0 initializes transactionally. Unknown schemas and nonempty unversioned databases are refused. Never change the version number to force a database open. A future migration must back up the source, test upgrade and restore on synthetic revisions, validate the converted records and retain a recovery path. There is no existing production schema migration in this build.

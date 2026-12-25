@@ -1,0 +1,69 @@
+# Verification record and release gates
+
+Development build 0.1.0. Tested engine revision `d76ce8b`. The final packaging and documentation commit retains that engine. The synthetic fixture uses one application process and ten labeled windows on three virtual desktops at 5120 × 1440 logical pixels. No real desktop, login credentials or browser history are involved.
+
+## Reproduce
+
+After [building](Development.md), choose the required check from the repository root.
+
+```bash
+scripts/lab.sh 1
+scripts/lab.sh 30
+WR_STATES=1 scripts/lab.sh
+WR_XCB=1 scripts/lab.sh
+WR_BASELINE="$HOME/.local/share/kwin/scripts/rememberwindowpositions" scripts/lab.sh
+```
+
+Always use the launcher. It creates a disposable home, XDG runtime directory and D-Bus session with no inherited display. The test driver checks the virtual KWin process ID against the bus owner. The baseline requires the indicated script directory. It loads the script through a temporary link, with Workspace Restore disabled and no helper. Only the lab configuration is edited. No real system logout or restart command is used.
+
+## What the measurements establish
+
+Before capture, label *n* is assigned to desktop 1 + (*n* modulo 3). Its expected frame has left edge 80 + 830 × (*n* modulo 4), top edge 60 + 360 × floor(*n* / 4), width 500 and height 356. The driver compares these independent expectations with KWin's observed frames and memberships. It checks for absent or duplicate labels as well as incorrect positions. A successful helper status alone cannot pass the test.
+
+| Check | Observed result |
+| --- | --- |
+| Clean CMake build, CTest and Doxygen | Both test executables passed. The active index contained 86 documented C++ functions, signals and slots |
+| Formatting and selected static checks | ClangFormat 21 and Clang-Tidy 21 passed for project sources |
+| Offline matching | 30 deterministic permutations, 300 expected assignments. Duplicate keys and identical peers remained unassigned |
+| SQLite fault handling | Forced insert abort rolled back, corrupt newest row fell back, unsupported schema refused |
+| Native Wayland | 30 fresh virtual compositor and helper launches, 300 of 300 correct labels, memberships and frames within two logical pixels per edge |
+| Launch timing | 1.237 s median and 1.305 s nearest-rank p95 for the full group. The test uses a 900 ms observation period |
+| XWayland | Separate capture and reversed reopening, 10 of 10 correct labels, desktops and frames |
+| Ambiguity and intervention | Two same-title clients skipped. Explicit assignment succeeded, repeat refused. One manual desktop choice survived while the other nine were placed |
+| Session simulation | Preserved a normal frame and a second client's edit during fullscreen. Exercised saving, cancellation, quitting and KWin's private closeWaylandWindows call |
+| Helper failure | Killed the helper with clients present. KWin stayed responsive. A new helper enumerated and restored all ten windows |
+| State checks | Independent checks confirmed pinned, minimized, maximized and actual custom tile membership |
+| Privacy and controls | Pause prevented placement, whole-app exclusion removed both clients, Forget cleared the SQLite rows and suspended capture |
+| Settings and packaging | Offscreen KDE factory loaded and defaulted to observation. Staged install and removal preserved an unrelated file |
+
+The native suite creates a protected layout once, reverses the creation order on the first measured launch and uses 29 seeded shuffles. One caption becomes identifiable after 320 ms. The clients share an explicitly enabled title-fingerprint rule. Without that rule, equal application IDs and empty roles do not distinguish these ten windows. The suite checks one group confirmation time per launch. It does not measure per-window latency from unique identification. The 15-second default can add substantial delay.
+
+An earlier state test failed because a delayed temporary title prevented the seed script from identifying the client to maximize. The corrected fixture now checks that the captured revision contains exactly one maximized window before testing restore.
+
+## Comparison on one reversed synthetic reopening
+
+| Virtual configuration | Expected desktop | Expected desktop and all four edges |
+| --- | ---: | ---: |
+| Bare KWin | 4/10 | 0/10 |
+| KWin with Remember Window Positions 7.0.1 | 4/10 | 0/10 |
+| KWin with Workspace Restore and approved fingerprints | 10/10 | 10/10 |
+
+The first two configurations had ten correct initial placements. Four labels belong on the startup desktop, so default placement alone can explain four matches. The comparison used a temporary Remember Window Positions profile with session restore enabled and a one-second backup interval. Its private settings contained ten synthetic label occurrences after closing the seed clients. The driver allowed roughly 18 seconds after reopening. The owner's configuration and ten-minute preference were not changed.
+
+This exercise compares a single virtual workload. It does not run full Plasma session management or establish general superiority over another tool. The fixture's names differ by digits, and matching policies can treat digits differently. Ordinary browser titles may change or be indistinguishable. No conclusion about the cause of a previous real-session misplacement follows.
+
+## Manual sequence before deployment
+
+Use disposable sessions first. Record expected identity, desktop, output and frame before each run. Separate wrong moves from unresolved, missing, excluded, user-controlled, constrained and verified results.
+
+1. Run the single-cycle lab. Inspect the state, cancellation and ambiguity outcomes. Repeat with XWayland.
+2. In an isolated Plasma profile, confirm the ordering of real session-manager requests, client closes and helper exit. Cancel one logout. Check that a later move becomes a promoted revision.
+3. Add KTileLock to the isolated profile. Compare ordinary fullscreen and confined fullscreen while resizing an unrelated window. Check focus and confirm no repeated resize or mode change.
+4. Test quick tiles, a changed Meta+T layout, alternate scaling and a disconnected monitor. Verify fallback visibility and the stored destination. Restore minimized and maximized clients to ordinary size.
+5. Measure compositor overhead during repeated drags, idle wakeups and delayed client identification. Include a slow application arriving after the observation deadline. Exercise conflicting KWin rules, helper disconnects and an interrupted on-disk write.
+6. Rehearse disable and rollback in a disposable graphical profile. Keep the original placement script's state and configuration. Never run both automatic engines together.
+7. Obtain explicit approval before enabling the plugin on the owner's desktop or logging out. Require at least three approved real login tests, including a restart and a shutdown during fullscreen playback. A virtual KWin cycle cannot substitute for these.
+
+## Remaining gaps
+
+No KTileLock binary was available for the compatibility run. Real Plasma logout ordering, power loss, multiple physical displays, live applications, focus behavior and performance under load remain unverified. The first mapped frame is observed after KWin announces the client. No before-first-buffer placement guarantee is made. Matching after the deadline requires review or a new explicit attempt. Snapshot migration beyond initial schema creation, a full physical topology inventory, app-specific profile identifiers and automatic relaunch are outside this build.
