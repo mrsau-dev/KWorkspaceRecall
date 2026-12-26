@@ -74,7 +74,7 @@ install_package() {
     [[ $(dpkg-deb -f "$archive" Package) == kworkspacerecall && $(dpkg-deb -f "$archive" Version) == "$version" ]]
     installed=$(dpkg-query -W -f='${Version}' kworkspacerecall 2>/dev/null || true)
     if [[ -n $installed ]] && dpkg --compare-versions "$installed" gt "$version"; then
-        [[ $version =~ ^0\.0\.[01]$ && $installed =~ ^0\.(2\.[01]|3\.0)$ ]] ||
+        [[ $version =~ ^0\.0\.[012]$ && $installed =~ ^0\.(2\.[01]|3\.0)$ ]] ||
             { echo "A newer version ($installed) is installed. Stopping." >&2; return 1; }
         echo "Version reset from development build $installed to $version. APT will show a downgrade."
     fi
@@ -96,9 +96,12 @@ prepare_headers
 echo '[3/4] Building and testing on a private desktop…'
 scripts/build.sh -DKWIN_SOURCE="$KWIN_SOURCE"
 scripts/package-deb.sh
-unset WR_INSTALLED WR_TILES WR_PEER_ID WR_XCB WR_STATES WR_BASELINE WR_RETRY WR_STAGGERED
+unset WR_INSTALLED WR_TILES WR_PEER_ID WR_XCB WR_STATES WR_BASELINE WR_RETRY WR_STAGGERED WR_PROJECTS WR_HISTORY WR_MISSING WR_CONFLICT
 scripts/lab.sh 1
 WR_STAGGERED=1 scripts/lab.sh 1
+WR_PROJECTS=1 scripts/lab.sh 1
+WR_HISTORY=1 scripts/lab.sh 1
+WR_MISSING=1 scripts/lab.sh 1
 WR_RETRY=1 scripts/lab.sh 1
 if [[ ${1:-} == --check ]]; then echo 'Checks passed. Nothing was installed.'; exit 0; fi
 echo '[4/4] Installing the tested Debian package…'

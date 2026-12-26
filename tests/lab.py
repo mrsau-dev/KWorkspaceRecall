@@ -373,16 +373,23 @@ def staggered(procs, out, env, seed):
     time.sleep(.65)
     assert LOG.read_text().count("ONMAP ") == 2
     assert any(row["reason"] == "reserved" for row in status()["windows"].values())
-    # Act after KWin has mapped the window and the helper has started its 150 ms check.
-    # Initialization inside windowAdded can run before the bridge even sees that client.
+    # Start on A so this client takes the normal same-desktop path. Simulate the manual
+    # move on the next KWin turn. Polling from another process can miss the 150 ms window.
+    script("change-late-window", """
+        workspace.currentDesktop = workspace.desktops[0];
+        const intervention = new QTimer();
+        intervention.singleShot = true;
+        workspace.windowAdded.connect(function(w) {
+            if (w.captionNormal !== "Synthetic-0") return;
+            intervention.timeout.connect(function() {
+                w.desktops = [workspace.desktops[2]];
+            });
+            intervention.start(0);
+        });
+    """)
     launch(0)
     wait(lambda: len(status()["windows"]) == 3)
     assert not any(t["claimed"] for t in status()["targets"].values() if t["app"].endswith("staggered0"))
-    script("change-late-window", """
-        for (const w of workspace.windowList()) {
-            if (w.captionNormal === "Synthetic-0") w.desktops = [workspace.desktops[2]];
-        }
-    """)
     wait(lambda: any(w["reason"] == "user-controlled" for w in status()["windows"].values()))
     time.sleep(.65)
     snapshot = status()
