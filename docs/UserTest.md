@@ -1,6 +1,10 @@
 # Trying KWorkspaceRecall on Plasma Wayland
 
-The per-user installer runs once from a tested build with `scripts/install-user.sh`. If already installed, start at step 1. No sudo or system-wide installation is needed. The helper starts immediately. A user service override adds the private Qt plugin directory to KWin at its next start. The installed module defaults to observation and leaves the previous placement script enabled.
+Run `scripts/install-user.sh` from a tested build as the desktop user. A fresh installation starts the helper in observation mode and leaves the previous placement script as configured. A user service drop-in adds the private Qt plugin directory to KWin when it next starts.
+
+### Updating KWorkspaceRecall
+
+Run the same installer to upgrade the original 0.1.1 configuration or refresh 0.1.2. It checks the installed files, updates [plugin discovery](Discovery.md) and reloads the user service manager. Existing preferences, automatic placement, history and shortcuts stay as configured. If the installer reports a custom file, review the edit before retrying. A normal Plasma Wayland sign-in will pick up the new path. **Skip the first-test steps when updating discovery.** The test action changes placement preferences.
 
 ### Upgrading the previous name
 
@@ -17,6 +21,6 @@ Use `~/.local/bin/kworkspacerecall status` for a summary without titles. **Pause
 
 ## Remove or recover
 
-Run `~/.local/bin/kworkspacerecall rollback` as the same user from a terminal or a text console. It stops the helper, removes the installed files, launcher and service override, and restores the prior script setting if the test switch was used. It does not terminate KWin. The next sign-in picks up the original plugin configuration.
+Run `~/.local/bin/kworkspacerecall rollback` as the same user from a terminal or a text console. After checking the installation, it stops the helper and removes KWorkspaceRecall's program files, launcher, service, drop-in and startup key. The running compositor continues until the end of the session. If you want to use Remember Window Positions again, enable it yourself once KWorkspaceRecall is inactive. Removal leaves that script's setting unchanged.
 
-Preferences and private history are retained. If you want to delete layouts, use **Forget stored layouts** before rollback. The installer refuses to overwrite existing settings, data or an existing installation. The packaging rehearsal under local/ is independent of this install.
+Preferences and private history are retained. If you want to delete layouts, use **Forget stored layouts** before rollback. Use the in-place update for a reinstall. A fresh install refuses to overwrite existing settings or data directories. The packaging rehearsal under `local/` is independent of this installation.

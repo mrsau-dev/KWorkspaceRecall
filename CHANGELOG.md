@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 — KWin plugin discovery
+
+- Compose the Qt plugin path when KWin starts. The settings launcher also keeps inherited paths. Each launch adds KWorkspaceRecall exactly once.
+- Upgrade the recognized 0.1.1 drop-in in place with `scripts/install-user.sh`. The user manager reload leaves the running compositor, helper, placement preferences and saved layouts alone.
+- Validate installed files before refresh and removal. Roll back failed changes, retain shortcuts and preferences, and leave other plugin providers and placement scripts alone.
+- Added disposable systemd process tests and a private KWin test with two real plugins. See [verification and reproduction](docs/Testing.md).
+
 ## 0.1.1 — KWorkspaceRecall
 
 - Renamed Workspace Restore throughout the KWin module, settings, launcher, helper, session bus and build.

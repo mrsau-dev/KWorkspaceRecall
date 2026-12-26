@@ -9,3 +9,4 @@ sdk/
 *.jsonl
 *.db-*
 *.user
+__pycache__/

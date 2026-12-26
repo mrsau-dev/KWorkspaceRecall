@@ -4,8 +4,6 @@
 set -euo pipefail
 umask 077
 base="$HOME/.local/lib/kworkspacerecall"
-units="$HOME/.config/systemd/user"
-app="$HOME/.local/share/applications/org.kde.KWorkspaceRecall.desktop"
 helper=org.kde.KWorkspaceRecall
 # Invoke one local helper method, bounded so an unavailable service cannot hang the launcher.
 control() {
@@ -46,8 +44,7 @@ start_test() {
 }
 case "${1:-settings}" in
     settings)
-        export QT_PLUGIN_PATH="$base/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
-        exec kcmshell6 kcm_kworkspacerecall
+        exec "$base/kwin-plugin-path" --settings
         ;;
     status) summary || true ;;
     start-test) start_test ;;
@@ -57,27 +54,8 @@ case "${1:-settings}" in
         ;;
     rollback)
         export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-        systemctl --user disable --now kworkspacerecall.service
-        if [[ -e "$base/switched" ]]; then
-            plugin_setting rememberwindowpositionsEnabled "$(cat "$base/previous-script")"
-        fi
-        QT_QPA_PLATFORM=offscreen kwriteconfig6 --file kwinrc --group Plugins --key kworkspacerecallEnabled --delete
-        if [[ -e "$HOME/.config/KWorkspaceRecall/Service.conf" ]]; then automatic false; fi
-        rm -f -- "$units/plasma-kwin_wayland.service.d/kworkspacerecall.conf" \
-            "$units/kworkspacerecall.service" "$app"
-        systemctl --user daemon-reload
-        rm -f -- "$base/plugins/kwin/plugins/kworkspacerecall.so" \
-            "$base/plugins/plasma/kcms/systemsettings/kcm_kworkspacerecall.so" \
-            "$base/kworkspacerecall-service" "$base/previous-script" "$base/switched"
-        rmdir --ignore-fail-on-non-empty "$base/plugins/kwin/plugins" "$base/plugins/kwin" \
-            "$base/plugins/plasma/kcms/systemsettings" "$base/plugins/plasma/kcms" \
-            "$base/plugins/plasma" "$base/plugins" "$base"
-        # Only remove the compatibility link created during the 0.1.0 upgrade.
-        if [[ "$(readlink "$HOME/.local/bin/workspace-restore" || true)" == kworkspacerecall ]]; then
-            unlink "$HOME/.local/bin/workspace-restore"
-        fi
-        rm -f -- "$HOME/.local/bin/kworkspacerecall"
-        echo 'KWorkspaceRecall stopped and removed. Saved history and preferences retained. Sign in again for the original plugin configuration.'
+        # The installed manager checks ownership and preserves preferences and all other providers.
+        exec /usr/bin/python3 -I "$base/manage-install.py" remove
         ;;
     *) echo 'Use settings, status, start-test or rollback.' >&2; exit 2 ;;
 esac

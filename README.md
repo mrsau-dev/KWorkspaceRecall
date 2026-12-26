@@ -1,10 +1,10 @@
 # KWorkspaceRecall
 
-**0.1.1 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
+**0.1.2 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
 
 Restore the desktop, output, frame, tile and state of windows that KDE or an application reopens. Every eligible normal application window goes through the same policy. KDE remains responsible for launching applications.
 
-**Development build.** The [per-user test installation](docs/UserTest.md) starts in observation mode. It is separate from the build and inactive packaging rehearsal. The native plugin uses private compositor APIs. Read the limits in [Testing](docs/Testing.md) before trying it on a working desktop.
+**Development build.** A fresh [per-user installation](docs/UserTest.md) starts in observation mode. An existing installation keeps its opt-ins. Version 0.1.2 adds the private plugin directory to KWin's inherited path at the next Wayland login. The native plugin uses private compositor APIs. Read the limits in [Testing](docs/Testing.md) before trying it on a working desktop.
 
 ## First run
 
@@ -37,6 +37,7 @@ The default observation period is **15 seconds**, adjustable from 500 ms to 60 s
 | How does the engine avoid swaps? | [Matcher](src/core/Matcher.cpp) |
 | Which code can move a window? | [KWin adapter](src/kwin/Placement.cpp) |
 | What happens during login or logout? | [Helper](src/service/Coordinator.cpp) and [decisions](docs/Architecture.md) |
+| How do local KWin plugins coexist? | [Startup ordering, ownership and recovery](docs/Discovery.md) |
 | How are revisions protected? | [SQLite history](src/storage/History.cpp) |
 | What can I configure? | [Settings, privacy and recovery](docs/Controls.md) |
 | Which tests were run? | [Results and manual checks](docs/Testing.md) |

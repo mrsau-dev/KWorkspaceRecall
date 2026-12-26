@@ -54,6 +54,10 @@ add_executable(core-test tests/CoreTest.cpp)
 meta(core-test tests/CoreTest.cpp)
 target_link_libraries(core-test PRIVATE history -l:libQt6Test.so.6)
 add_test(NAME core COMMAND core-test)
+# Only the standard in-tree lab build has the program paths used by the user installer.
+if(CMAKE_BINARY_DIR STREQUAL "${CMAKE_SOURCE_DIR}/builddir")
+    add_test(NAME discovery COMMAND python3 "${CMAKE_SOURCE_DIR}/tests/test_discovery.py")
+endif()
 add_executable(fixture tests/Fixture.cpp)
 target_link_libraries(fixture PRIVATE -l:libQt6Gui.so.6 -l:libQt6Core.so.6)
 

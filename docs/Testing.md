@@ -1,5 +1,21 @@
 # Verification record and release gates
 
+## KWorkspaceRecall 0.1.2
+
+The build passed all three CTest suites and Doxygen checked 86 indexed C++ functions, signals and slots. The staging removal check retained an unrelated file and directory. The discovery suite uses throwaway homes, real KConfig tools and stand-ins for the user manager and session bus. It checks in-place reinstall, both historical upgrade routes, refusal of edited files, rollback after injected failures, saved SQLite data, shortcuts, opt-ins, settings-launcher paths and both removal orders. The historical fixtures require the local Git history.
+
+From a built checkout, run the process test in a systemd user session. It creates uniquely named temporary services and reloads the user manager during setup and cleanup. It never starts or stops the desktop's KWin unit.
+
+```bash
+python3 tests/discovery_systemd.py
+# To include a second real module, provide the Qt plugin root containing kwin/plugins and its KWin ID.
+python3 tests/discovery_systemd.py --peer-root "$PEER_PLUGIN_ROOT" --peer-id "$PEER_PLUGIN_ID"
+```
+
+The reporter executed by each unit observed both provider orders, quoted paths, an empty path, repeated roots and the 0600 environment file. Stale-file handling, post-start cleanup, missing and failing commands, removal of either provider and removal of both passed. The disposable peer has an independent startup command and a separate file. It leaves installed peer hooks alone.
+
+The two-module run passed the reporter's actual path to private virtual KWin sessions. Each seed and replay checked the compositor's D-Bus owner and found both `kworkspacerecall` and KTileLock's `tilefullscreen` in `LoadedPlugins`. All ten synthetic windows returned to the expected desktops and frames in each path order. This verifies discovery and the ordinary placement workflow. A real Wayland login and confined-fullscreen behavior remain separate checks.
+
 ## KWorkspaceRecall 0.1.1
 
 The renamed build passed a clean compilation, both CTest targets, Doxygen coverage for 86 indexed functions, signals and slots, and a staging install and removal. Three fresh Wayland restore launches checked 30 labeled placements, with all 30 passing. The separate reversed XWayland run passed 10 of 10. The state, ambiguity, intervention, crash recovery, fullscreen and privacy cases passed again. The installed plugin and helper recognized one synthetic client on a private bus and the settings module opened offscreen. No live login or restart was performed.
@@ -72,4 +88,4 @@ Use disposable sessions first. Record expected identity, desktop, output and fra
 
 ## Remaining gaps
 
-No KTileLock binary was available for the compatibility run. Real Plasma logout ordering, power loss, multiple physical displays, live applications, focus behavior and performance under load remain unverified. The first mapped frame is observed after KWin announces the client. No before-first-buffer placement guarantee is made. Matching after the deadline requires review or a new explicit attempt. Snapshot migration beyond initial schema creation, a full physical topology inventory, app-specific profile identifiers and automatic relaunch are outside this build.
+KTileLock's confined-fullscreen behavior, real Plasma logout ordering, power loss, multiple physical displays, live applications, focus behavior and performance under load remain unverified. The first mapped frame is observed after KWin announces the client. No before-first-buffer placement guarantee is made. Matching after the deadline requires review or a new explicit attempt. Snapshot migration beyond initial schema creation, a full physical topology inventory, app-specific profile identifiers and automatic relaunch are outside this build.

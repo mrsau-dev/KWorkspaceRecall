@@ -25,6 +25,13 @@ CONFIG.mkdir()
     "[Desktops]\nNumber=3\nName_1=A\nName_2=B\nName_3=C\n[Plugins]\nkworkspacerecallEnabled=true\n")
 durations = []
 LOG = HOME / "compositor.log"
+PEER = os.environ.get("WR_PEER_ID")
+if PEER:
+    if not PEER.isidentifier() or PEER == "kworkspacerecall":
+        raise ValueError("Expected a distinct, simple peer plugin ID")
+    # The test profile is disposable. No installed plugin's configuration is edited.
+    with (CONFIG / "kwinrc").open("a") as config:
+        config.write(f"{PEER}Enabled=true\n")
 
 
 def bus(*args):
@@ -157,6 +164,10 @@ def session(order, seed=False, mode="normal"):
                                    "--socket","wr-test",*extra], stdout=out, stderr=out))
             wait(lambda: status()["configured"])
             confirm_owner(procs[1])
+            if PEER:
+                loaded = bus(KW, "/Plugins", "org.kde.KWin.Plugins.LoadedPlugins").splitlines()
+                assert "kworkspacerecall" in loaded and PEER in loaded, loaded
+                print("Private KWin LoadedPlugins confirmed:", "kworkspacerecall", PEER)
             env = dict(os.environ, WAYLAND_DISPLAY="wr-test", QT_QPA_PLATFORM="wayland")
             if mode=="ambiguous":
                 env["AMBIGUOUS"] = "1"
@@ -339,6 +350,10 @@ if os.environ.get("WR_BASELINE"):
 count = int(sys.argv[1])
 assert 1 <= count <= 100
 labels = list(range(10))
+if PEER:
+    session(labels, seed=True)
+    session(list(reversed(labels)))
+    sys.exit(0)
 if os.environ.get("WR_XCB"):
     session(labels,seed=True,mode="xcb")
     session(list(reversed(labels)),mode="xcb")

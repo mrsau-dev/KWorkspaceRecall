@@ -32,7 +32,7 @@ scripts/uninstall.sh
 
 Installation stages the Qt helper, version-specific module, settings plugin, launcher and documentation under local/ inside the repository. Removal validates paths and deletes only files recorded in its manifest. An existing prefix is refused. Do not run either step with sudo.
 
-The stage is intentionally inactive. The lab adds a private Qt plugin path, turns on only its own test plugin, starts the helper on a disposable session bus and supplies the explicit placement gate to both processes. A manual desktop installation, autostart, and replacement of another placement engine require separate owner approval. No privileged daemon, release tag, publication or system package is created.
+The stage is intentionally inactive. The lab adds a private Qt plugin path, starts the helper on a disposable session bus and supplies the explicit placement gate to both processes. The [discovery test](Testing.md) can enable a second plugin in that private profile. See [per-user discovery](Discovery.md) for the separate active installer and its ownership checks.
 
 ## Storage compatibility
 
