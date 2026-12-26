@@ -9,9 +9,10 @@ namespace Restore
 {
 /// Recovery point selected and validated at startup.
 struct Revision {
-    qint64 id = 0;     ///< Zero indicates no previous session.
-    Layout layout;     ///< Validated saved windows and desktop names.
-    QString timestamp; ///< UTC timestamp of this checkpoint.
+    qint64 id = 0;      ///< Zero indicates no previous session.
+    Layout layout;      ///< Validated saved windows and desktop names.
+    QString timestamp;  ///< UTC timestamp of this checkpoint.
+    QString generation; ///< Originating bridge. A helper restart alone is not a new login.
 };
 
 /**
@@ -41,6 +42,13 @@ class History final
      * @return Existing or new revision ID. Invalid data or SQL errors throw and roll back.
      */
     qint64 save(const Layout &layout, const QString &generation, const QString &reason, bool promote);
+    /**
+     * @brief Undo a cancelled logout on the owning thread.
+     * @param id Newly inserted exit revision. Never pass a reused source ID.
+     * @param generation Compositor that announced and then cancelled this exit.
+     * @details Delete only the matching latest exit record. Throw on a mismatch or SQL failure.
+     */
+    void cancelExit(qint64 id, const QString &generation);
     /// Delete all records and compact the private database. Throw on SQL failure.
     void clear();
 

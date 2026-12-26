@@ -166,7 +166,20 @@ def desktop():
     for char in ('\\', '"', '`', '$'):
         launcher = launcher.replace(char, '\\' + char)
     launcher = launcher.replace('\\', '\\\\').replace('%', '%%')
-    return NATIVE_APP.read_text().replace("/usr/bin/kworkspacerecall", f'"{launcher}"').encode()
+    # The current desktop entry evolves independently. Match the exact old installer output.
+    return f"""[Desktop Entry]
+Type=Application
+Name=KWorkspaceRecall
+Comment=Review saved placements and configure window matching
+Icon=preferences-desktop-virtual
+Exec="{launcher}" settings
+Categories=Qt;KDE;Settings;DesktopSettings;
+Actions=Test;
+
+[Desktop Action Test]
+Name=Start restore test at next login
+Exec="{launcher}" gui-test
+""".encode()
 
 
 def verify_link(path, target):

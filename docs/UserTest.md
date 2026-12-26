@@ -8,30 +8,21 @@ Use the local Debian package built for this KWin version. From the source checko
 sudo apt install "./builddir/kworkspacerecall_$(cat VERSION)_$(dpkg --print-architecture).deb"
 ```
 
-Run **one** of the following as the desktop user, without sudo.
+## Activate once
 
-| Account | Command |
-| --- | --- |
-| New installation | `/usr/bin/kworkspacerecall enable` |
-| Existing 0.1.x installation | `/usr/bin/kworkspacerecall migrate` |
-| Already using the Debian package | Upgrade the package normally. Existing account settings continue to apply. |
+Open **KWorkspaceRecall** from the application launcher on Plasma Wayland. On a new account, choose **Enable for this account**, confirm and sign out and back in when convenient. This lets KWin load the bridge. The equivalent terminal command is `/usr/bin/kworkspacerecall enable`. The Debian installation leaves other accounts inactive.
 
-The explicit path selects the packaged command even when an older user launcher is first in PATH. A fresh account starts the helper in observation mode. The KWin bridge is disabled by default for accounts that have not opted in.
+Already using the Debian package? Upgrade it normally. If settings report an older helper, the new behavior starts at the next login. Explicitly disabled options stay disabled. A previous 0.1.x account needs `/usr/bin/kworkspacerecall migrate` instead. [Migration](Discovery.md) checks known release files, preserves custom edits and retains user data.
 
-## Upgrading an existing installation
+## Use automatic saving and restore
 
-The [migration](Discovery.md) checks the known release files and refuses custom edits. Versions 0.1.1 and 0.1.2 keep the running helper, enabled state, automatic placement preference, history and keyboard shortcuts. The previous Workspace Restore 0.1.0 rename requires its helper running and its bridge inactive. The original command remains available through a compatibility link.
+1. Open **Session**. **Save layout on logout or shutdown** and **Restore windows at login** are checked by default. Use **Apply** after changing them. No test command is required.
+2. Arrange open windows. Start with one per application so each has a unique match. Keep those windows open and save any work inside them.
+3. Log out, restart or shut down normally from Plasma. The helper saves the first complete, nonempty layout when KWin signals session end. Cancelling logout keeps the previous saved layout.
+4. Sign in to Plasma Wayland. Plasma or each application must reopen its own windows. Complete matches can be placed early. Missing windows or screens may take the full wait, normally 15 seconds.
+5. Visit each desktop to check tile sizes. Open **Windows** and choose **Refresh** to see the results. Select **Needs review** rows to assign ambiguous windows. Optional title matching has [privacy implications](Controls.md).
 
-Wait for a normal Wayland login for the packaged bridge to take over. Check `kworkspacerecall status` after login. **Skip the first-test steps for an upgrade.** The test action deliberately changes placement preferences.
-
-## First test for a new account
-
-1. **Sign out and back in once.** Save work first. KWin loads the observer on the new login. Until then the settings panel can say “Waiting for KWin”.
-2. Search for **KWorkspaceRecall** in the application launcher. Open **Review and diagnostics** and refresh. Check that ordinary windows appear. Start with one window per application. For multiple windows of the same application, optionally set approved desktop IDs under **Title matching for**, apply and refresh. Review the [privacy limitations](Controls.md) first.
-3. Arrange a few recognizable windows on different desktops. Leave fullscreen before the first test. From a terminal run `kworkspacerecall start-test`. Alternatively use the launcher's **Start restore test at next login** action. The command refuses an incomplete or empty inventory. It saves the arrangement, sets automatic placement on and disables Remember Window Positions for the next login. It does not log you out. Avoid changing the arrangement again before signing out.
-4. **Sign out and back in again.** Let KDE reopen the applications. A complete layout can return early. Missing windows or displays can take the full configured interval, normally 15 seconds. Visit each desktop and switch back to check tile sizes. The helper blocks placement if it still detects the competing script.
-
-Use `kworkspacerecall status` for a summary without titles. **Pause placement** stops new placement requests. Do not manually enable both engines. The automatic checkbox alone does not switch the previous script off.
+KWorkspaceRecall never launches applications or changes Plasma's session preferences. It blocks placement if it detects Remember Window Positions or cannot check its status. Resolve that conflict before relying on automatic placement. The legacy `start-test` command explicitly changes the previous script preference and is unnecessary for normal operation.
 
 ## Remove or recover
 

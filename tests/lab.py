@@ -30,7 +30,7 @@ CONFIG.mkdir()
 (CONFIG / "KWorkspaceRecall").mkdir()
 TILE_TEST = bool(os.environ.get("WR_TILES"))
 (CONFIG / "KWorkspaceRecall/Service.conf").write_text(
-    "[General]\nHints=org.example.restorefixture\nAutomatic=true\n"
+    "[General]\nHints=org.example.restorefixture\n"
     + ("WaitMs=5000\n" if TILE_TEST else "WaitMs=900\n"))
 (CONFIG / "kwinrc").write_text(
     "[Desktops]\nNumber=3\nName_1=A\nName_2=B\nName_3=C\n[Plugins]\nkworkspacerecallEnabled=true\n")
@@ -141,6 +141,12 @@ def set_state(value):
     bus(KW, "/Session", "org.kde.KWin.Session.setState", str(value))
 
 
+def revisions():
+    """Read only the private fixture's saved IDs and events in order, or propagate SQLite failure."""
+    with sqlite3.connect(HOME/".local/state/kworkspacerecall/history.db") as db:
+        return db.execute("SELECT id, reason FROM revisions ORDER BY id").fetchall()
+
+
 def check_freeze():
     """Capture a background edit during playback, cancel one save and test the final quitting state."""
     script("movie", """
@@ -153,6 +159,7 @@ def check_freeze():
         if (w.captionNormal === "Synthetic-1") w.frameGeometry={x:950,y:80,width:500,height:356};
     }""")
     wait(lambda: any(w["frame"][0]==950 for w in status()["windows"].values()))
+    assert not revisions()
     set_state(0)
     wait(lambda: status()["frozen"])
     checkpoint = status()["last"]
@@ -163,18 +170,29 @@ def check_freeze():
         assert [80,60,500,356] in frames and [950,80,500,356] in frames
     set_state(2)
     wait(lambda: not status()["frozen"])
+    assert not revisions() and not status()["last"]
     script("undo", """
     for (const w of workspace.windowList()) {
         if (w.captionNormal === "Synthetic-0") w.fullScreen = false;
         if (w.captionNormal === "Synthetic-1") w.frameGeometry={x:910,y:60,width:500,height:356};
     }""")
     wait(lambda: not any(w["blocked"] for w in status()["windows"].values()))
-    wait(lambda: status()["last"]>checkpoint)
-    set_state(1)
+    wait(lambda: any(w["frame"][0]==910 for w in status()["windows"].values()))
+    set_state(0)
     wait(lambda: status()["frozen"])
+    final = status()["last"]
+    assert final > checkpoint and revisions() == [(final, "exit")]
+    # Simulate a client changing its geometry during shutdown, after the first session signal.
+    script("teardown", """
+    for (const w of workspace.windowList()) {
+        if (w.captionNormal === "Synthetic-1") w.frameGeometry={x:1200,y:90,width:500,height:356};
+    }""")
+    time.sleep(.2)
+    set_state(1)
     confirm=bus(KW,"/Session","org.kde.KWin.Session.closeWaylandWindows")
     assert confirm=="true" and len(status()["windows"])==10
-    print("fullscreen, background edit, saving, cancel, automatic commit and quitting passed")
+    assert revisions() == [(final, "exit")]
+    print("Idle, fullscreen, background edit, cancel, automatic exit save and teardown passed")
 
 
 def tile_cycle(seed, launched):
@@ -191,10 +209,17 @@ def tile_cycle(seed, launched):
         reasons = [w["reason"] for w in status()["windows"].values()]
         print("Initial results", reasons)
         # Before visiting other desktops, verify that a snapshot still records all eight tiles.
+        before = revisions()
+        set_state(0)
+        wait(lambda: status()["frozen"])
+        assert status()["last"] > status()["source"]
         with sqlite3.connect(HOME / ".local/state/kworkspacerecall/history.db") as db:
             latest = db.execute("SELECT body FROM revisions ORDER BY id DESC LIMIT 1").fetchone()[0]
             windows = json.loads(latest)["windows"]
             pending_tiles = sum(w["tile"][2] > 0 for w in windows.values())
+        set_state(2)
+        wait(lambda: not status()["frozen"])
+        assert revisions() == before
     path = HOME / "tile-oracle.json"
     frames = {} if seed else json.loads(path.read_text())
     for visit, index in enumerate([1, 2, 0] * (1 if seed else 2)):
@@ -236,7 +261,10 @@ def tile_cycle(seed, launched):
                 assert max(abs(x-y) for x, y in zip(frame, frames[str(n)])) <= 2, (n, frame, frames[str(n)])
     if seed:
         path.write_text(json.dumps(frames))
-        assert control("SaveNow") == "true"
+        assert not revisions()
+        set_state(1)
+        wait(lambda: status()["frozen"])
+        assert revisions() == [(status()["last"], "exit")]
     else:
         assert pending_tiles == 8, "Background tile associations were lost from the checkpoint"
         assert all(r in ("placement verified", "tile assigned on inactive desktop") for r in reasons), reasons
@@ -273,6 +301,23 @@ def session(order, seed=False, mode="normal"):
             if mode!="xcb":
                 procs.append(sp.Popen([BUILD/"fixture", *map(str, order)], env=env, stdout=out, stderr=out))
             wait(lambda: len(status()["windows"])==len(order))
+            if mode == "defaults":
+                # With a single app window, no preferences or title fingerprints are needed.
+                assert status()["automatic"] and status()["saveOnExit"]
+                if seed:
+                    script("fresh", "const SEED=true;"+ORACLE)
+                    wait(lambda: list(status()["windows"].values())[0]["frame"] == [80,60,500,356])
+                    assert not revisions()
+                    set_state(0)
+                    wait(lambda: status()["frozen"])
+                    set_state(1)
+                    assert revisions() == [(status()["last"], "exit")]
+                else:
+                    wait(lambda: list(status()["windows"].values())[0]["reason"] == "placement verified")
+                    script("fresh-check", "const SEED=false;"+ORACLE)
+                    wait(lambda: "ORACLE 0 PASS" in LOG.read_text())
+                    print("Fresh preferences and no manual save restored the exact window on the next login")
+                return
             if mode in ("partial-tiles", "missing-monitor"):
                 # A stable subset must not preempt the remaining client's or output's observation period.
                 time.sleep(1.3)
@@ -288,19 +333,62 @@ def session(order, seed=False, mode="normal"):
                 tile_cycle(seed, launched)
                 return
             if mode=="controls":
+                before = revisions()
+                cfg=CONFIG/"KWorkspaceRecall/Service.conf"
+                with cfg.open("a") as prefs:
+                    prefs.write("SaveOnExit=false\nAutomatic=false\n")
+                control("Reload")
+                wait(lambda: status()["configured"])
+                assert not status()["saveOnExit"] and not status()["automatic"]
+                set_state(1)
+                wait(lambda: status()["frozen"])
+                assert revisions() == before
+                set_state(2)
+                wait(lambda: not status()["frozen"])
+                assert control("SaveNow") == "true"
+                assert revisions()[-1][1] == "manual"
                 control("Pause")
                 time.sleep(1.3)
                 state=status()
                 assert not state["automatic"] and not any(t["claimed"] for t in state["targets"].values())
-                cfg=CONFIG/"KWorkspaceRecall/Service.conf"
                 cfg.write_text("[General]\nExclude=org.example.restorefixture\n")
                 control("Reload")
                 wait(lambda: status()["excluded"]==len(order) and not status()["windows"])
+                before = revisions()
+                set_state(0)
+                wait(lambda: status()["frozen"])
+                assert revisions() == before
+                set_state(2)
+                wait(lambda: not status()["frozen"])
                 assert control("Forget")=="true"
                 assert status()["suspended"] and status()["source"]==0
                 with sqlite3.connect(HOME/".local/state/kworkspacerecall/history.db") as db:
                     assert db.execute("SELECT count(*) FROM revisions").fetchone()[0]==0
-                print("pause, whole-application exclusion and private history clearing passed")
+                print("Opt-outs, manual save, pause, empty exit, exclusion and private history clearing passed")
+                return
+            if mode == "same-session":
+                # A manual save stops the startup decision. A new helper must not move these windows.
+                assert control("SaveNow") == "true"
+                old = revisions()
+                script("late-edit", """
+                for (const w of workspace.windowList()) {
+                    if (w.captionNormal === "Synthetic-1") w.frameGeometry={x:1111,y:85,width:500,height:356};
+                }""")
+                wait(lambda: any(w["frame"][0]==1111 for w in status()["windows"].values()))
+                stop(procs[0])
+                wait(lambda: SERVICE not in bus())
+                procs.append(sp.Popen([HELPER],stdout=out,stderr=out))
+                wait(lambda: SERVICE in bus())
+                wait(lambda: status()["configured"] and len(status()["windows"])==len(order))
+                time.sleep(1.4)
+                state = status()
+                assert revisions() == old and not state["protected"]
+                assert not any(t["claimed"] for t in state["targets"].values())
+                assert any(w["frame"][0]==1111 for w in state["windows"].values())
+                set_state(1)
+                wait(lambda: status()["frozen"])
+                assert revisions()[-1][1] == "exit" and len(revisions()) == len(old)+1
+                print("Helper restart preserved live window edits and saved them on direct quit")
                 return
             if mode=="state-seed":
                 script("states", """
@@ -341,15 +429,20 @@ def session(order, seed=False, mode="normal"):
                 wait(lambda: status()["configured"] and len(status()["windows"])==len(order))
                 print("helper crash and reconnect passed")
             if seed:
+                assert status()["automatic"] and status()["saveOnExit"]
                 script("seed", "const SEED=true;"+ORACLE)
                 wait(lambda: len({tuple(w["desktops"]) for w in status()["windows"].values()})==3)
-                wait(lambda: status()["last"]>0)
+                time.sleep(1)
+                assert not revisions(), "A normal session must not write the login layout"
             elif mode=="ambiguous":
                 time.sleep(1.25)
                 assert all(w["reason"]=="ambiguous" for w in status()["windows"].values())
                 assert status()["protected"]
                 state=status()
                 assert state["missing"]==8
+                panel = PLUGINS / "plasma/kcms/systemsettings/kcm_kworkspacerecall.so"
+                sp.run([BUILD/"settings-test",panel],check=True,timeout=6)
+                print("Window selection exposed compatible destinations in the packaged settings panel")
                 handle=next(iter(state["windows"]))
                 slot=next(iter(state["targets"]))
                 assert control("Assign",handle,slot)=="true"
@@ -368,7 +461,19 @@ def session(order, seed=False, mode="normal"):
                 state=status()
                 assert sum(w["reason"]=="placement verified" for w in state["windows"].values())==9
                 assert any(w["reason"]=="user-controlled" for w in state["windows"].values())
-                print("manual desktop intervention preserved")
+                before = revisions()
+                set_state(0)
+                wait(lambda: status()["frozen"])
+                assert status()["last"] > state["source"]
+                with sqlite3.connect(HOME/".local/state/kworkspacerecall/history.db") as db:
+                    data = db.execute("SELECT body FROM revisions ORDER BY id DESC LIMIT 1").fetchone()[0]
+                    handle = next(k for k,v in state["windows"].items() if v["reason"]=="user-controlled")
+                    saved = json.loads(data)["windows"][handle]
+                    assert saved["desktops"] == state["windows"][handle]["desktops"]
+                set_state(2)
+                wait(lambda: not status()["frozen"])
+                assert revisions() == before
+                print("Manual desktop change saved at exit, previous layout recovered on cancellation")
                 return
             else:
                 wait(lambda: sum(w["reason"]=="placement verified" for w in status()["windows"].values())==len(order))
@@ -500,6 +605,11 @@ for cycle in range(count):
 
 print(f"{count} virtual launches / {len(labels)*count} checked windows. Launch to helper confirmation "
       f"median {statistics.median(durations):.3f}s p95 {sorted(durations)[math.ceil(count*.95)-1]:.3f}s")
+session([0,1],mode="same-session")
 session([0,1,2,3],mode="state-seed")
 session([3,2,1,0],mode="states")
 session([0,1],mode="controls")
+# Forget cleared the disposable history. Start again without any preference keys or helper running.
+(CONFIG / "KWorkspaceRecall/Service.conf").unlink()
+session([0],seed=True,mode="defaults")
+session([0],mode="defaults")

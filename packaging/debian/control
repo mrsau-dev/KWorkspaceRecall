@@ -10,4 +10,4 @@ Depends: ${shlibs:Depends}, kwin-wayland (>= 4:6.6.7-0~), kwin-wayland (<< 4:6.6
 Description: Restore placement of reopened windows on Plasma Wayland
  KWorkspaceRecall provides a KWin bridge, user session helper and KDE
  settings module. It records desktops, outputs, frames and tile placement.
- Run kworkspacerecall enable as the desktop user to opt in.
+ Open KWorkspaceRecall settings to enable it for your account.

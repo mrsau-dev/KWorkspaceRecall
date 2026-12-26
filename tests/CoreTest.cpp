@@ -156,6 +156,29 @@ class CoreTest final : public QObject
         QCOMPARE(serialize(history.source().layout), serialize(l));
         QCOMPARE(match(history.source().layout, l).missingCount, 0);
     }
+    /// Use a private store to verify generation, type and recency checks. Fail if cancellation loses a save.
+    void cancelledExit()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        History history(dir.filePath("exit.db"));
+        auto l = example();
+        const auto manual = history.save(l, "a", "manual", true);
+        QCOMPARE(history.save(l, "a", "exit", true), manual);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, history.cancelExit(manual, "a"));
+        l.windows["0"].frame.moveLeft(400);
+        const auto first = history.save(l, "a", "exit", true);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, history.cancelExit(first, "b"));
+        l.windows["0"].frame.moveLeft(600);
+        const auto next = history.save(l, "b", "exit", true);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, history.cancelExit(first, "a"));
+        QCOMPARE(history.source().id, next);
+        QCOMPARE(history.source().generation, QString("b"));
+        history.cancelExit(next, "b");
+        QCOMPARE(history.source().id, first);
+        history.cancelExit(first, "a");
+        QCOMPARE(history.source().id, manual);
+    }
     /// Reopen a private database and verify independent retention, deduplication, manual empty and clearing.
     void recovery()
     {

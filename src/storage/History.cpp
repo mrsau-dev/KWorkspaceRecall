@@ -76,7 +76,7 @@ History::~History()
 Revision History::source() const
 {
     QSqlQuery q(db);
-    check(q.exec("SELECT id,body,created FROM revisions WHERE promoted=1 ORDER BY id DESC"));
+    check(q.exec("SELECT id,body,created,generation FROM revisions WHERE promoted=1 ORDER BY id DESC"));
     bool invalid = false;
     while (q.next()) {
         if (auto data = parse(q.value(1).toByteArray())) {
@@ -85,7 +85,7 @@ Revision History::source() const
             removeLogoutSurfaces(*data);
             if (data->windows.isEmpty() && !explicitlyEmpty)
                 continue;
-            return {q.value(0).toLongLong(), *data, q.value(2).toString()};
+            return {q.value(0).toLongLong(), *data, q.value(2).toString(), q.value(3).toString()};
         }
         invalid = true;
     }
@@ -119,15 +119,28 @@ qint64 History::save(const Layout &layout, const QString &generation, const QStr
         check(q.exec());
         auto id = q.lastInsertId().toLongLong();
         // Prune each class separately so speculative inventories cannot evict a good login source.
-        check(q.exec("DELETE FROM revisions WHERE id NOT IN "
-                     "(SELECT id FROM revisions WHERE promoted=1 ORDER BY id DESC LIMIT 20) AND id NOT IN "
-                     "(SELECT id FROM revisions WHERE promoted=0 ORDER BY id DESC LIMIT 5)"));
+        // Keep the previous twenty intact until a cancellable exit has become a past session.
+        check(q.prepare("DELETE FROM revisions WHERE id NOT IN "
+                        "(SELECT id FROM revisions WHERE promoted=1 ORDER BY id DESC LIMIT ?) AND id NOT IN "
+                        "(SELECT id FROM revisions WHERE promoted=0 ORDER BY id DESC LIMIT 5)"));
+        q.addBindValue(reason == "exit" ? 21 : 20);
+        check(q.exec());
         check(db.commit());
         return id;
     } catch (...) {
         db.rollback();
         throw;
     }
+}
+
+void History::cancelExit(qint64 id, const QString &generation)
+{
+    QSqlQuery q(db);
+    check(q.prepare("DELETE FROM revisions WHERE id=? AND generation=? AND reason='exit' AND promoted=1 "
+                    "AND id=(SELECT MAX(id) FROM revisions WHERE promoted=1)"));
+    q.addBindValue(id);
+    q.addBindValue(generation);
+    check(q.exec() && q.numRowsAffected() == 1);
 }
 
 void History::clear()

@@ -66,16 +66,14 @@ class Coordinator final : public QObject, protected QDBusContext
     /// Open private storage and protect the previous source before accepting any events. Throws on startup failure.
     explicit Coordinator(const QString &file) : history(file), source(history.source())
     {
-        for (auto *timer : {&debounce, &ceiling, &deadline, &settle, &ready})
+        for (auto *timer : {&deadline, &settle, &ready})
             timer->setSingleShot(true);
         ready.setTimerType(Qt::PreciseTimer);
-        connect(&debounce, &QTimer::timeout, this, &Coordinator::flush);
-        connect(&ceiling, &QTimer::timeout, this, &Coordinator::flush);
         connect(&deadline, &QTimer::timeout, this, &Coordinator::decide);
         connect(&settle, &QTimer::timeout, this, &Coordinator::finish);
         connect(&ready, &QTimer::timeout, this, &Coordinator::finish);
-        connect(&periodic, &QTimer::timeout, this, &Coordinator::flush);
-        periodic.start(600000);
+        last = source.id;
+        lastTime = source.timestamp;
         Reload();
     }
   Q_SIGNALS:
@@ -96,13 +94,14 @@ class Coordinator final : public QObject, protected QDBusContext
                   {"exclude", apps(settings.value("Exclude").toStringList())},
                   {"hints", apps(settings.value("Hints").toStringList())}};
         delay = std::clamp(settings.value("WaitMs", 15000).toInt(), 500, 60000);
-        automatic = settings.value("Automatic", false).toBool() && armed;
+        automatic = settings.value("Automatic", true).toBool() && armed;
+        saveOnExit = settings.value("SaveOnExit", true).toBool();
         suspended = settings.value("Suspended", false).toBool();
         policy["suspended"] = suspended;
         configured = false;
         Q_EMIT Refresh();
     }
-    /// Stop all pending automatic commands immediately. Observation and recovery writes continue.
+    /// Stop pending placement immediately. Keep the independent logout preference intact.
     void Pause() noexcept
     {
         automatic = false;
@@ -142,14 +141,13 @@ class Coordinator final : public QObject, protected QDBusContext
     /// Save the current complete inventory, including an explicitly empty layout. Return false on refusal or failure.
     bool SaveNow() noexcept
     {
-        if (frozen || !configured || incomplete || live.names.isEmpty())
+        if (frozen || suspended || !configured || incomplete || live.names.isEmpty())
             return false;
-        if (!write("manual", true))
+        if (!write("manual"))
             return false;
         try {
             source = history.source();
             claims.clear();
-            shrinking = false;
             protectedSource = false;
             started = true;
             deadline.stop();
@@ -170,6 +168,7 @@ class Coordinator final : public QObject, protected QDBusContext
         QSettings().setValue("Suspended", true);
         try {
             history.clear();
+            exitRevision = 0;
             source = {};
             live = {};
             seen = {};
@@ -222,6 +221,7 @@ class Coordinator final : public QObject, protected QDBusContext
                                        {"suspended", suspended},
                                        {"armed", armed},
                                        {"automatic", automatic},
+                                       {"saveOnExit", saveOnExit},
                                        {"configured", configured},
                                        {"error", fault},
                                        {"incomplete", incomplete},
@@ -257,16 +257,19 @@ class Coordinator final : public QObject, protected QDBusContext
                 retired.insert(generation);
                 generation = gen;
                 seq = 0;
-                started = false;
                 frozen = false;
                 configured = false;
                 deadline.stop();
                 resetReadiness();
                 settle.stop();
-                debounce.stop();
-                ceiling.stop();
                 source = history.source();
-                protectedSource = source.id != 0;
+                // Restarting the helper after a save in this same KWin session is not a login.
+                // Only a new bridge may automatically replay that layout. Manual restore remains available.
+                started = source.generation == gen;
+                last = source.id;
+                lastTime = source.timestamp;
+                exitRevision = 0;
+                protectedSource = source.id != 0 && !started;
                 live = {};
                 claims.clear();
                 reasons.clear();
@@ -274,13 +277,16 @@ class Coordinator final : public QObject, protected QDBusContext
                 manual.clear();
                 decideNow = false;
                 requested = false;
-                shrinking = false;
             }
             if (serial <= seq)
                 return {};
             seq = serial;
             QJsonObject reply{{"version", 1}, {"generation", gen}, {"seq", seq}, {"policy", policy}};
-            if (suspended || !envelope.value("configured").toBool())
+            const bool ending = envelope.value("frozen").toBool();
+            // Normal after a freeze in the same compositor means Plasma cancelled the exit.
+            if (frozen && !ending)
+                cancelExit();
+            if (suspended || !envelope.value("configured").toBool() || frozen)
                 return wire(reply);
             auto current = parse(wire(envelope.value("layout").toObject()));
             if (!current)
@@ -293,29 +299,15 @@ class Coordinator final : public QObject, protected QDBusContext
                 if (!policy.value("hints").toArray().contains(s.app) && !s.hint.isEmpty())
                     return wire(reply);
             }
-            if (frozen && !envelope.value("frozen").toBool() && protectedSource && !settle.isActive())
-                started = false;
-            if (frozen && envelope.value("frozen").toBool())
-                return wire(reply);
             configured = true;
             excluded = envelope.value("excluded").toInt();
             unavailable = envelope.value("unavailable").toArray();
             connectedOutputs = envelope.value("outputs").toArray();
             incomplete = !unavailable.isEmpty();
-            // A burst of disappearances is evidence of possible teardown. Never promote it automatically.
-            if (live.windows.size() - current->windows.size() >= 2 ||
-                (envelope.value("frozen").toBool() && current->windows.size() < live.windows.size()))
-                shrinking = true;
             live = *current;
             seen = observations;
-            frozen = envelope.value("frozen").toBool();
-            if (frozen) {
-                deadline.stop();
-                resetReadiness();
-                requested = false;
-                decideNow = false;
-                manual.clear();
-                flush();
+            if (ending) {
+                beginExit();
                 return wire(reply);
             }
             if (!started && source.id && !live.windows.empty()) {
@@ -323,9 +315,6 @@ class Coordinator final : public QObject, protected QDBusContext
                 deadline.start(delay);
             }
             reply["moves"] = plan();
-            debounce.start(750);
-            if (!ceiling.isActive())
-                ceiling.start(5000);
             return wire(reply);
         } catch (...) {
             fault = true;
@@ -345,11 +334,11 @@ class Coordinator final : public QObject, protected QDBusContext
     {
         Q_EMIT Refresh();
     }
-    /// Write the latest stable inventory on the helper thread. Expose storage errors without logging private rows.
-    bool write(const QString &why, bool promote) noexcept
+    /// Promote the current inventory for a manual save or exit. Return false and flag storage failures.
+    bool write(const QString &why) noexcept
     {
         try {
-            auto id = history.save(live, generation, why, promote);
+            auto id = history.save(live, generation, why, true);
             if (id != last)
                 lastTime = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
             last = id;
@@ -360,15 +349,40 @@ class Coordinator final : public QObject, protected QDBusContext
             return false;
         }
     }
-    /// Consolidate changes and preserve an approved source during ambiguity, mass close or startup.
-    void flush() noexcept
+    /**
+     * @brief Freeze the first validated exit inventory and stop placement on the helper thread.
+     * @details Uses live state only. A disabled, empty or incomplete capture retains the previous
+     * source. A storage failure sets fault. The asynchronous bridge never waits for this write.
+     */
+    void beginExit() noexcept
     {
-        debounce.stop();
-        ceiling.stop();
-        if (suspended || !configured || live.windows.empty())
+        frozen = true;
+        deadline.stop();
+        settle.stop();
+        resetReadiness();
+        requested = false;
+        decideNow = false;
+        manual.clear();
+        if (!saveOnExit || suspended || incomplete || live.names.isEmpty() || live.windows.isEmpty())
             return;
-        // Keep a separate candidate if a previously captured slot disappeared during startup.
-        write(frozen ? "freeze" : "settled", !protectedSource && !shrinking && !incomplete);
+        // Whether a window was manually moved or restored earlier has no bearing on its exit position.
+        // History can reuse a matching manual save. That pre-existing row must survive cancellation.
+        if (write("exit") && last != source.id)
+            exitRevision = last;
+    }
+    /**
+     * @brief Resume normal observation after a cancelled session end.
+     * @details Uses this generation's pending revision only. Restore the saved status without
+     * rearming placement. SQL failures propagate to Inventory, leaving the session frozen for retry.
+     */
+    void cancelExit()
+    {
+        if (exitRevision)
+            history.cancelExit(exitRevision, generation);
+        exitRevision = 0;
+        last = source.id;
+        lastTime = source.timestamp;
+        frozen = false;
     }
     /// Query KWin only before proposing a move. Block if the competing script is loaded or its state is unknown.
     bool conflictDetected() const
@@ -514,9 +528,7 @@ class Coordinator final : public QObject, protected QDBusContext
     QMap<QString, QString> reasons; ///< Per-window redacted report.
     QMap<QString, QString> claims;  ///< Handled live windows and their consumed saved slots.
     QMap<QString, QString> manual;  ///< Explicit review choices pending a fresh sample.
-    QTimer debounce;                ///< 750 ms trailing edge.
-    QTimer ceiling;                 ///< Five second maximum coalescing window.
-    QTimer periodic;                ///< Ten minute integrity checkpoint, deduplicated by history.
+    qint64 exitRevision = 0;        ///< New exit row eligible for cancellation in this generation only.
     QTimer deadline;                ///< Bounded startup observation.
     QTimer ready;                   ///< Require 750 ms of stable, complete matches before an early attempt.
     QMap<QString, QString> stablePairs; ///< Candidate handle-to-slot identities for a fresh inventory check.
@@ -526,7 +538,8 @@ class Coordinator final : public QObject, protected QDBusContext
     int missing = 0;                    ///< Saved windows in absent application groups.
     const bool armed = qEnvironmentVariableIntValue("KWORKSPACERECALL_ARMED") == 1; ///< Second explicit gate.
     bool conflict = false;        ///< Competing placement script or indeterminate script state.
-    bool automatic = false;       ///< Settings opt-in gated by the process environment.
+    bool automatic = false;       ///< Login placement requires an armed helper and bridge.
+    bool saveOnExit = true;       ///< Save once at the first session-end notification.
     bool frozen = false;          ///< Ignore teardown after the first save notification.
     bool started = false;         ///< Start the observation period only once per generation.
     bool decideNow = false;       ///< Consume one deadline on the next fresh inventory.
@@ -535,8 +548,7 @@ class Coordinator final : public QObject, protected QDBusContext
     QJsonArray unavailable;       ///< Groups whose placeholders lack a normal frame.
     QJsonArray connectedOutputs;  ///< Current monitor IDs for early placement. Never copied into saved slots.
     bool incomplete = false;      ///< At least one client has no ordinary geometry.
-    bool protectedSource = false; ///< Keep tentative captures out of the next login source.
-    bool shrinking = false;       ///< Burst close merits manual review.
+    bool protectedSource = false; ///< Previous session still has unverified destinations.
     bool suspended = false;       ///< Forget stops subsequent automatic writes.
     bool fault = false;           ///< Most recent storage or protocol failure.
 };

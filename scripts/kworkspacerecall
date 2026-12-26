@@ -23,7 +23,8 @@ summary() {
 import json,sys
 s=json.load(sys.stdin)
 print("Bridge ready:",s["configured"],"   Capture paused:",s["suspended"])
-print("Eligible windows:",len(s["windows"]),"   Saved revision:",s["last"])
+print("Eligible windows:",len(s["windows"]),"   Login layout:",s["source"])
+print("Save on logout or shutdown:",s.get("saveOnExit","Available after the next login"))
 print("Automatic:",s["automatic"],"   Storage error:",s["error"])
 if not s["configured"] or s["suspended"] or s["incomplete"] or not s["windows"] or s["error"]:
     sys.exit(1)'
@@ -45,6 +46,16 @@ case "${1:-settings}" in
         exec kcmshell6 kcm_kworkspacerecall
         ;;
     status) summary || true ;;
+    gui-enable)
+        # Ask before activating this account. Existing account preferences and other providers stay intact.
+        kdialog --yesno "Enable KWorkspaceRecall for this account? Window placement will be available after your next Plasma Wayland login. This does not log you out." || exit 0
+        if result=$("$0" enable 2>&1); then
+            kdialog --msgbox "Setup complete. Sign in to Plasma Wayland again when convenient. You can then arrange windows and log out normally."
+        else
+            kdialog --error "$result"
+            exit 1
+        fi
+        ;;
     start-test) start_test ;;
     gui-test)
         kdialog --yesno "Save the current layout and use KWorkspaceRecall instead of Remember Window Positions at the next login? This does not log you out." || exit 0

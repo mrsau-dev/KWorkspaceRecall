@@ -1,12 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=KWorkspaceRecall
-Comment=Review saved placements and configure window matching
+Comment=Save the window layout when leaving Plasma and restore it at login
 Icon=preferences-desktop-virtual
 Exec=/usr/bin/kworkspacerecall settings
 Categories=Qt;KDE;Settings;DesktopSettings;
-Actions=Test;
-
-[Desktop Action Test]
-Name=Start restore test at next login
-Exec=/usr/bin/kworkspacerecall gui-test

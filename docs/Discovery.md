@@ -21,7 +21,7 @@ The package installs a disabled-by-default KWin plugin. It has no maintainer scr
 Environment=KWORKSPACERECALL_ARMED=1
 ```
 
-This gate retains the compositor-side safety check. The helper unit sets its own gate. Automatic placement also requires the existing preference and the helper's runtime checks. There are no discovery commands, temporary environment files or changes to KWin's start command.
+This gate retains the compositor-side safety check. The helper unit sets its own gate. Saving on exit and placement at login default to on for activated accounts. The helper respects explicit opt-outs and checks for a competing placement script. There are no discovery commands, temporary environment files or changes to KWin's start command.
 
 ## Migration and recovery
 

@@ -131,7 +131,8 @@ esac
         ]
         for relative in self.plugin_files:
             fileset.append(write(self.base / "plugins" / relative, (BUILD / relative).read_bytes()))
-        desktop = (ROOT / "packaging" / self.app).read_text().replace("/usr/bin/kworkspacerecall", f'"{self.launcher}"')
+        desktop = released("1908c09", "packaging/" + self.app).decode().replace(
+            "/usr/bin/kworkspacerecall", f'"{self.launcher}"')
         fileset.append(write(self.home / ".local/share/applications" / self.app, desktop))
         self.want.parent.mkdir(parents=True)
         self.want.symlink_to(self.unit)
@@ -154,6 +155,28 @@ esac
         for value in ("", "/other provider:/foreign"):
             self.assertEqual(self.invoke(self.cmd, "settings", QT_PLUGIN_PATH=value), value)
         self.assertIn("ExecStart=/usr/libexec/kworkspacerecall/kworkspacerecall-service", self.service.read_text())
+
+    def test_settings_activation(self):
+        """Exercise cancel and confirmation through a fixture launcher. Never activate the real account."""
+        launcher = self.cmd.read_text()
+        path = "/usr/libexec/kworkspacerecall/manage-install.py"
+        self.assertIn(path, launcher)
+        # Bind activation to the disposable manager even if the system has the package installed.
+        write(self.cmd, launcher.replace(path, '"'+str(self.manager)+'"'), 0o700)
+        write(self.home / "shim/kdialog", """#!/bin/sh
+case "$1" in
+    --yesno) test "$CONFIRM" = yes ;;
+    --msgbox) exit 0 ;;
+    *) exit 1 ;;
+esac
+""", 0o700)
+        self.invoke(self.cmd, "gui-enable", CONFIRM="no")
+        self.assertFalse(self.conf.exists() or self.calls.exists())
+        self.invoke(self.cmd, "gui-enable", CONFIRM="yes")
+        self.assertEqual(self.conf.read_bytes(), self.gate.read_bytes())
+        self.assertIn("rememberwindowpositionsEnabled=true", self.kw.read_text())
+        self.assertTrue(self.peer.exists())
+        self.assertFalse((self.home / ".config/KWorkspaceRecall/Service.conf").exists())
 
     def test_enable(self):
         """Enable, repeat, deactivate, then enable again with retained data. Assert only expected files change."""

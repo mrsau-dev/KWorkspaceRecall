@@ -1,7 +1,7 @@
 {
     "KPlugin": {
         "Name": "KWorkspaceRecall",
-        "Description": "Observe reopened windows and review placement decisions",
+        "Description": "Save your window layout at logout or shutdown and restore it at login",
         "Icon": "preferences-desktop-virtual"
     },
     "X-KDE-System-Settings-Parent-Category": "windowmanagement"

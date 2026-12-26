@@ -1,10 +1,12 @@
 # KWorkspaceRecall
 
-**0.2.1 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
+**0.3.0 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
 
 Restore the desktop, output, frame, tile and state of windows that KDE or an application reopens. Every eligible normal application window goes through the same policy. KDE remains responsible for launching applications.
 
-**Local Debian package.** The [package](docs/UserTest.md) installs the KWin bridge and System Settings module in Qt's standard plugin directories. Discovery works without a plugin path override. A fresh account starts in observation mode. An upgrade preserves existing opt-ins. Read the [test results and limits](docs/Testing.md) before using this development build.
+**Automatic sessions.** Open **KWorkspaceRecall** and choose **Enable for this account** once on a fresh installation. After the next Plasma Wayland login, arrange windows normally. KWorkspaceRecall saves their layout on logout, restart or shutdown and places reopened windows at the next login. No manual save or test command is required. An explicit opt-out still applies.
+
+The [local Debian package](docs/UserTest.md) installs the KWin bridge and System Settings module in Qt's standard plugin directories. Discovery works without a plugin path override. Read the [test results and limits](docs/Testing.md) before using this development build.
 
 ## First run
 
@@ -28,7 +30,9 @@ The build runs CTest and Doxygen. Open [generated API reference](builddir/docs/h
 4. Uncertain pairs stay in place. Moving a window manually vetoes automatic placement. The review control supports an explicit assignment.
 5. The plugin applies one accepted request per handle. KWin registers tiled windows with their destination desktops. The helper checks the visible edges after each desktop becomes active. A verified placement does not prove that a real document was identified correctly.
 
-The default **maximum startup wait is 15 seconds**, adjustable from 500 ms to 60 seconds. When every saved destination is available and the complete set of unique matches stays stable for 750 ms, the helper can place the windows early. Automatic placement and title matching default to off. Multiple otherwise identical windows can remain ambiguous.
+The default **maximum startup wait is 15 seconds**, adjustable from 0.5 to 60 seconds. When every saved destination is available and the complete set of unique matches stays stable for 750 ms, the helper can place the windows early. Title matching remains off by default. Multiple otherwise identical windows can remain ambiguous.
+
+**Saving happens when leaving the session.** Ordinary changes stay in memory. Cancelling logout restores the previous saved layout. An empty or incomplete exit inventory keeps that layout too. **Save now** is useful before a risky operation. Sudden power loss or a missing session notification can leave the last saved layout unchanged.
 
 ## Where to look
 

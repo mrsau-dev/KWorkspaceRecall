@@ -1,5 +1,13 @@
 # Verification record and release gates
 
+## KWorkspaceRecall 0.3.0
+
+Run `scripts/build.sh`, `scripts/package-deb.sh`, `tests/package.sh` and `scripts/lab.sh 1` in the [matching build environment](Development.md). The settings suite loads the native module offscreen, checks its three tabs and offline actions, exercises explicit opt-outs and Defaults, and verifies the original 1,021 ms wait survives an unrelated edit. The private KWin lab selects an ambiguous row in the packaged module and checks for ten compatible destinations.
+
+The session tests use KWin's real session-state interface on a private bus. A fresh account without any preference keys or saved history restored a single labeled window with the correct desktop and geometry. The ten-window case only opts into synthetic fingerprints and a shorter test deadline. No automatic options are set explicitly. The test checks that ordinary activity leaves the history empty, cancelling the first save rolls back that row, a second exit records the layout once, and a later geometry change during teardown leaves the saved frame intact. The next virtual login verifies window edges and desktops using independent labels.
+
+The same suite exercises manual changes while prior slots are unverified, disabled saving, empty captures, explicit manual save, history clearing and a helper restart in the same compositor. The [tile test](#kworkspacerecall-021) now seeds with a direct quit and inspects a cancellable save before visiting the background desktops. The tests never log out the active user. Confirm actual Plasma logout and shutdown on the target machine separately.
+
 ## KWorkspaceRecall 0.2.1
 
 Run `WR_TILES=1 scripts/lab.sh 1` with a built package. Add `WR_PEER_ID=tilefullscreen` to load the separate fullscreen plugin in the private test profile. The fixture creates eight labeled windows across three desktops, records visible frame bounds, reopens the clients in reverse order and visits every desktop twice. It checks the actual owner list of each KWin tile and compares measured frames within two logical pixels. It also inspects a checkpoint taken before the background desktops were visited.

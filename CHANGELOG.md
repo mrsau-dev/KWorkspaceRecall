@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 — Automatic session layouts
+
+- Enable saving on logout or shutdown and restoring on login by default for activated accounts. Preserve explicit choices, including paused recording and per-application privacy rules.
+- Keep ordinary changes in memory. Save the first complete session-end inventory, including manual window moves. Ignore subsequent teardown events. Remove only a newly written exit revision on cancellation.
+- Keep a helper restart from replaying a layout saved in the same KWin instance. Retain the private schema, existing history, placement gates and native plugin paths.
+- Rework System Settings into Session, Windows and Privacy. Add graphical account activation, local save time, a wait in seconds and a sortable window list with compatible manual destinations. Retire the test shortcut from the application menu.
+- Test first login without preferences, cancellation, shutdown ordering, same-session helper replacement, opt-outs and settings in a disposable profile.
+
 ## 0.2.1 — Persistent tiles and earlier placement
 
 - Register restored windows with KWin's quick and custom tiles so visiting another virtual desktop preserves the assignment. Track background tile membership until the visible frame can be verified.

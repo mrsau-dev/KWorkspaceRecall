@@ -2,22 +2,28 @@
 
 ## What the controls do
 
-The native KDE module has Restore and Review and diagnostics tabs. Each control has a keyboard label. The status line reports mode, protected source ID, last save, missing count and exclusions. Refresh updates the inventory after a change.
+Open **KWorkspaceRecall** from the launcher or System Settings. **Enable for this account** activates a new Wayland account after confirmation. **Refresh** updates live results. **Apply** saves preference edits. The status under the title reflects the running helper, which can still be using an older version until the next login.
 
-| Control | Effect |
-| --- | --- |
-| Automatically place reopened windows | Opt in for future startup observation windows. Disabled unless the helper has been explicitly armed |
-| Maximum startup wait | Allow this much time from the first usable client. Complete matches can proceed after 750 ms of stability. Increase the limit for slow applications or monitors |
-| Excluded application IDs | Omit all windows of each named application. Enter comma-separated desktop IDs |
-| Title matching for | Opt in to matching normalized caption fingerprints for specified application IDs |
-| Save layout now | Replace the protected source with the current complete layout. An explicitly empty workspace is allowed |
-| Restore layout | Request a bounded one-time attempt. Closed, already handled or manually moved windows stay untouched |
-| Pause placement | Cancel pending placement and disable automatic placement. Observation continues |
-| Forget stored layouts | After confirmation, delete history, rotate the fingerprint salt and suspend recording |
-| Resume capture | Restart observation after forgetting layouts. Placement stays disabled |
-| Assign selected window | Confirm one ambiguous window and compatible destination. The helper rejects duplicate claims and incompatible apps |
+| Tab | Control | Effect |
+| --- | --- | --- |
+| Session | Save layout on logout or shutdown | On by default. Save a complete nonempty layout once as Plasma ends the session. Ordinary edits remain in memory |
+| Session | Restore windows at login | On by default. Place windows after Plasma or an application reopens them. Previously disabled settings stay off |
+| Session | Maximum wait | Allow 0.5 to 60 seconds after the first usable client. The default is 15 seconds. Complete matches can proceed after 750 ms of stability |
+| Session | Saved layout | Show the number of eligible saved windows and the local save time |
+| Session | Save now | Immediately replace the login layout with the current complete arrangement. The panel requires a nonempty inventory |
+| Session | Restore now | Request a single attempt. Closed, already handled and manually moved windows stay untouched |
+| Windows | Pause placement | Stop pending placement and turn off automatic placement. The exit save preference stays unchanged |
+| Windows | Assign window | Select a row marked Needs review, choose an unclaimed same-app destination and confirm the move |
+| Privacy | Exclude applications | Skip all windows of each named application. Use comma-separated application IDs from Windows |
+| Privacy | Use title matching for | Store salted fingerprints of normalized captions for the named applications. Off by default |
+| Privacy | Forget layouts | Confirm deletion of all history, rotation of the fingerprint salt and suspension of recording and automatic placement |
+| Privacy | Resume recording | Resume observation after forgetting. Automatic placement stays off until re-enabled |
 
-A result of **tile assigned on inactive desktop** means KWin has registered the tile. Visit that desktop to apply the visible size, then use **Refresh** to check the result.
+**Defaults** stages both automatic options, resets the wait and clears title matching permissions. It retains exclusions and never resumes suspended recording. **Apply** the staged changes before leaving. The helper reads `SaveOnExit` and `Automatic` independently. Turning off exit saving keeps the current saved layout available for future logins.
+
+If you cancel logout, the previous layout stays available. A forced power-off or a missing KWin session signal can lose changes since the last save. Use **Save now** for an extra manual checkpoint.
+
+A result of **Tiled on another desktop** means KWin has registered the tile. Visit that desktop to apply the visible size, then use **Refresh** to check the result.
 
 **A verified placement means the observed placement agrees with the assigned slot.** Only independent labels or the owner can confirm the identity. A client-constrained result means the compositor or application did not settle at the requested state. A missing count means fewer clients in an application group returned. KWorkspaceRecall never relaunches those applications.
 
