@@ -4,10 +4,11 @@
 set -euo pipefail
 
 # Print the highest stable tag as X.Y.Z, or validate the single explicit pin without a lookup.
-# Read only the public tag list. A failed page, invalid pin or empty result stops installation.
+# Use only a complete public tag list. An invalid pin or unresolved version stops installation.
 resolve_version() {
     python3 -I - "$@" <<'PY'
 import json
+import os
 import re
 import subprocess
 import sys
@@ -22,15 +23,15 @@ if len(sys.argv) == 2:
     print(pin)
     sys.exit(0)
 
-# GitHub's tag order is not a version comparison. Check every page before choosing a release.
-best = None
-page = 1
-while True:
-    url = f"https://api.github.com/repos/mrsau-dev/KWorkspaceRecall/tags?per_page=100&page={page}"
-    try:
+
+def api_tags():
+    """Yield every public tag name. A bad page or failed download aborts the entire lookup."""
+    page = 1
+    while True:
+        url = f"https://api.github.com/repos/mrsau-dev/KWorkspaceRecall/tags?per_page=100&page={page}"
         data = subprocess.check_output([
             "curl", "-q", "--proto", "=https", "--proto-redir", "=https",
-            "--retry", "2", "--connect-timeout", "15", "--max-time", "45", "-fsSL", url
+            "--retry", "2", "--connect-timeout", "15", "--max-time", "45", "-fsL", url
         ])
         tags = json.loads(data)
         if not isinstance(tags, list) or len(tags) > 100:
@@ -38,16 +39,46 @@ while True:
         for tag in tags:
             if not isinstance(tag, dict) or not isinstance(tag.get("name"), str):
                 raise ValueError
-            match = stable.fullmatch(tag["name"])
-            if match:
-                version = tuple(map(int, match.groups()))
-                if best is None or version > best:
-                    best = version
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        sys.exit("Cannot read the stable tags from GitHub. Retry later or specify --version X.Y.Z.")
-    if len(tags) < 100:
-        break
-    page += 1
+            yield tag["name"]
+        if len(tags) < 100:
+            return
+        page += 1
+
+
+def git_tags():
+    """Read all remote tag names via public Git HTTPS. Never clone or prompt for credentials.
+
+    Raise on a missing Git client, a timeout, invalid output or a failed network request.
+    """
+    data = subprocess.check_output([
+        "git", "-c", "credential.helper=", "ls-remote", "--refs", "--tags",
+        "https://github.com/mrsau-dev/KWorkspaceRecall.git", "refs/tags/v*"
+    ], env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=45)
+    for line in data.splitlines():
+        _, ref = line.split(b"\t", 1)
+        if not ref.startswith(b"refs/tags/"):
+            raise ValueError
+        yield ref[len(b"refs/tags/"):].decode("utf-8", errors="replace")
+
+
+def newest(names):
+    """Return the highest numeric stable version tuple from a full iterator or None. Errors propagate."""
+    versions = (tuple(map(int, match.groups())) for name in names if (match := stable.fullmatch(name)))
+    return max(versions, default=None)
+
+
+try:
+    try:
+        best = newest(api_tags())
+    except subprocess.CalledProcessError as error:
+        # curl returns 22 on HTTP errors, including GitHub's unauthenticated API rate limit.
+        # Discard any earlier pages and resolve the entire set again over Git HTTPS.
+        if error.returncode != 22:
+            raise
+        print("GitHub API unavailable. Checking public Git tags instead…", file=sys.stderr)
+        best = newest(git_tags())
+except (OSError, subprocess.SubprocessError, ValueError):
+    sys.exit("Cannot read the stable tags from GitHub. Retry later or specify --version X.Y.Z.")
 
 if best is None:
     sys.exit("No stable KWorkspaceRecall tag was found.")

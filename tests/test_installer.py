@@ -28,6 +28,7 @@ set -eu
 for url in "$@"; do
     [[ $url == https://* ]] || continue
     echo "$url" >> "$HOME/calls"
+    [[ ! -e "$HOME/http-error" || $url != *"/tags?"*"page=$(cat "$HOME/http-error")" ]] || exit 22
     case "$url" in
         *'/tags?'*) cat "$HOME/page-${url##*=}"; exit ;;
         */refs/tags/v*) cp "$HOME/source.tar.gz" "${!#}"; exit ;;
@@ -36,6 +37,14 @@ done
 exit 22
 """)
         curl.chmod(0o700)
+        git = self.home / "git"
+        git.write_text("""#!/bin/bash
+set -eu
+[[ $GIT_TERMINAL_PROMPT == 0 && $* == '-c credential.helper= ls-remote --refs --tags https://github.com/mrsau-dev/KWorkspaceRecall.git refs/tags/v*' ]] || exit 2
+echo git >> "$HOME/calls"
+cat "$HOME/refs"
+""")
+        git.chmod(0o700)
 
     def page(self, *names, number=1):
         """Create a GitHub tag page from the given names. Propagate JSON or write errors."""
@@ -79,6 +88,23 @@ exit 22
         self.archive("2.0.0")
         self.invoke("--check")
         self.assertEqual(self.calls.read_text().splitlines(), [TAGS + "1", TAGS + "2", ARCHIVE + "2.0.0"])
+
+    def test_rate_limit(self):
+        """Discard incomplete API results on HTTP failure and choose a stable tag from Git alone."""
+        self.page(*[f"v9.0.{i}" for i in range(100)])
+        (self.home / "http-error").write_text("2")
+        (self.home / "refs").write_text("abc\trefs/tags/v0.0.1\ndef\trefs/tags/v0.0.2-beta\n")
+        self.archive("0.0.1")
+        self.invoke("--check")
+        self.assertEqual(self.calls.read_text().splitlines(), [TAGS+"1", TAGS+"2", "git", ARCHIVE+"0.0.1"])
+
+    def test_both_lookups_failed(self):
+        """Unavailable or malformed Git output after an HTTP error must not run a driver."""
+        (self.home / "http-error").write_text("1")
+        self.invoke(success=False)
+        (self.home / "refs").write_text("bad data")
+        self.invoke(success=False)
+        self.assertNotIn(ARCHIVE, self.calls.read_text())
 
     def test_pin(self):
         """An exact version with or without v skips discovery, even with check mode first."""

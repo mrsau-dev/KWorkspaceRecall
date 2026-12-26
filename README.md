@@ -51,6 +51,7 @@ Review the removal plan and confirm. Saved layouts and preferences remain privat
 | The app opens in the wrong place | Open **Windows**, refresh, check for missing displays and review ambiguous matches. |
 | Placement is blocked | Check for another placement script. The installer leaves other providers alone. |
 | Missing `curl` | Install it with `sudo apt install curl`. |
+| GitHub API unavailable | The installer tries public Git tags over HTTPS. If Git is missing, retry later or [choose an exact version](docs/UserTest.md#choose-a-version). |
 | Matching KWin files unavailable | Check the installed version and run `sudo apt update`. Do not mix KWin versions. |
 | Custom account files detected | Review [migration and recovery](docs/Discovery.md). The installer preserves custom edits. |
 
