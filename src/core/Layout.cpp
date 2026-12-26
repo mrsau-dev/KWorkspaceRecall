@@ -79,18 +79,30 @@ QRectF rectangle(QJsonValue value)
 
 QJsonObject encode(const Slot &s)
 {
-    return {{"app", s.app},
-            {"role", s.role},
-            {"hint", s.hint},
-            {"key", s.key},
-            {"desktops", QJsonArray::fromStringList(s.desktops)},
-            {"output", s.output},
-            {"area", rect(s.area)},
-            {"frame", rect(s.frame)},
-            {"tile", rect(s.tile)},
-            {"quick", s.quick},
-            {"maximize", s.maximize},
-            {"minimized", s.minimized}};
+    QJsonObject value{{"app", s.app},
+                      {"role", s.role},
+                      {"hint", s.hint},
+                      {"key", s.key},
+                      {"desktops", QJsonArray::fromStringList(s.desktops)},
+                      {"output", s.output},
+                      {"area", rect(s.area)},
+                      {"frame", rect(s.frame)},
+                      {"tile", rect(s.tile)},
+                      {"quick", s.quick},
+                      {"maximize", s.maximize},
+                      {"minimized", s.minimized}};
+    // Keep the canonical encoding of pre-0.0.2 revisions when no extra evidence exists.
+    if (!s.parts.isEmpty())
+        value["parts"] = QJsonArray::fromStringList(s.parts);
+    if (!s.instance.isEmpty())
+        value["instance"] = s.instance;
+    return value;
+}
+
+/// Validate a stored SHA-256 fingerprint on any thread. Reject noncanonical or raw strings without I/O.
+static bool fingerprint(const QString &value)
+{
+    return value.size() == 64 && QByteArray::fromHex(value.toLatin1()).toHex() == value.toLatin1();
 }
 
 std::optional<Slot> decode(QJsonObject v)
@@ -99,6 +111,15 @@ std::optional<Slot> decode(QJsonObject v)
     s.app = v.value("app").toString();
     s.role = v.value("role").toString();
     s.hint = v.value("hint").toString();
+    s.instance = v.value("instance").toString();
+    if (!s.instance.isEmpty() && !fingerprint(s.instance))
+        return {};
+    for (const auto &part : v.value("parts").toArray()) {
+        if (s.hint.isEmpty() || s.parts.size() >= 8 || !fingerprint(part.toString()) ||
+            s.parts.contains(part.toString()))
+            return {};
+        s.parts.append(part.toString());
+    }
     s.key = v.value("key").toString();
     s.output = v.value("output").toString();
     for (auto id : v.value("desktops").toArray()) {

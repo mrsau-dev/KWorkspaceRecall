@@ -12,6 +12,7 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QDeadlineTimer>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QUuid>
 #include <effect/effecthandler.h>
@@ -98,7 +99,7 @@ class Bridge final : public Plugin
         }
         const auto target = decode(command.value("target").toObject());
         QJsonObject observation;
-        const auto current = sample(w, app, {}, {}, observation);
+        const auto current = sample(w, app, {}, observation);
         // A client already on the correct desktop can settle before its first resize.
         if (!target || !current || target->app != app || current->role != target->role ||
             current->desktops == target->desktops || !outputIds().contains(target->output))
@@ -164,18 +165,39 @@ class Bridge final : public Plugin
         batch.stop();
         publish();
     }
-    /// Return a bounded salted title fingerprint only for approved applications. Empty titles offer no evidence.
-    QString digest(Window *w, const QString &app) const
+    /// Hash a bounded identifier with the account salt. Returns lowercase hex without retaining the input.
+    QString digest(const QString &text) const
     {
-        if (!policy.value("hints").toArray().contains(app))
-            return {};
-        auto caption = w->captionNormal().left(1024).simplified().toCaseFolded();
-        if (caption.isEmpty() || caption == app || app.endsWith("." + caption))
-            return {};
         return QString::fromLatin1(
-            QCryptographicHash::hash(policy.value("salt").toString().toUtf8() + caption.toUtf8(),
+            QCryptographicHash::hash(policy.value("salt").toString().toUtf8() + text.toUtf8(),
                                      QCryptographicHash::Sha256)
                 .toHex());
+    }
+    /// Add non-generic instance evidence and consented title digests to an ordinary sample.
+    /// Skip empty, generic or overly fragmented titles. No raw captions leave this callback.
+    void identify(Window *w, Slot &s) const
+    {
+        const auto instance = w->resourceName().trimmed();
+        if (!instance.isEmpty() && instance.size() <= 128 && instance != w->resourceClass() &&
+            normalize(instance) != s.app)
+            s.instance = digest("instance:" + s.app + ":" + instance);
+        if (!policy.value("hints").toArray().contains(s.app))
+            return;
+        const auto caption = w->captionNormal().left(1024).simplified().toCaseFolded();
+        if (caption.isEmpty() || caption == s.app || s.app.endsWith("." + caption))
+            return;
+        s.hint = digest(caption);
+        static const QRegularExpression separator(QStringLiteral(" [-–—|·] "));
+        const auto components = caption.split(separator, Qt::SkipEmptyParts);
+        if (components.size() < 2 || components.size() > 8)
+            return;
+        for (const auto &part : components) {
+            if (part.size() < 3 || part == s.app || s.app.endsWith("." + part))
+                continue;
+            const auto hash = digest("part:" + s.app + ":" + part);
+            if (!s.parts.contains(hash))
+                s.parts.append(hash);
+        }
     }
     /// Build a fresh complete inventory. Entries with unknown restore geometry block promotion.
     QJsonObject inventory()
@@ -196,16 +218,19 @@ class Bridge final : public Plugin
                     cache.remove(id);
                     continue;
                 }
-                const auto hint = digest(w, app);
                 const auto previous =
                     cache.contains(id) ? std::optional<Slot>(cache.value(id)) : std::nullopt;
                 QJsonObject observation;
-                const auto slot = sample(w, app, hint, previous, observation);
-                if (slot)
+                auto slot = sample(w, app, previous, observation);
+                if (slot) {
+                    identify(w, *slot);
                     cache[id] = *slot;
+                }
                 // Revocation also applies to the cached pre-fullscreen frame.
-                if (cache.contains(id) && !policy.value("hints").toArray().contains(app))
+                if (cache.contains(id) && !policy.value("hints").toArray().contains(app)) {
                     cache[id].hint.clear();
+                    cache[id].parts.clear();
+                }
                 if (!cache.contains(id) || cache.value(id).app != app) {
                     if (!unavailable.contains(app))
                         unavailable.append(app);

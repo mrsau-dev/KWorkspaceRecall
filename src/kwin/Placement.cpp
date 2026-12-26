@@ -25,8 +25,8 @@ QJsonArray outputIds()
     return result;
 }
 
-std::optional<Slot> sample(KWin::Window *w, const QString &app, const QString &hint,
-                           const std::optional<Slot> &previous, QJsonObject &observation)
+std::optional<Slot> sample(KWin::Window *w, const QString &app, const std::optional<Slot> &previous,
+                           QJsonObject &observation)
 {
     if (!w->output() || w->isRequestedFullScreen() || w->isFullScreen() ||
         w->requestedMaximizeMode() != w->maximizeMode() || w->requestedTile() != w->tile())
@@ -34,7 +34,6 @@ std::optional<Slot> sample(KWin::Window *w, const QString &app, const QString &h
     Slot s;
     s.app = app;
     s.role = w->windowRole().left(128);
-    s.hint = hint;
     for (auto *d : w->desktops())
         s.desktops.append(d->id());
     auto *desktop = w->desktops().value(0, VirtualDesktopManager::self()->currentDesktop());

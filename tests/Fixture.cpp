@@ -21,7 +21,9 @@ class Client final : public QRasterWindow
     /// Restore the synthetic title on the GUI thread. Used to simulate a late identity.
     void refreshTitle()
     {
-        setTitle(QString("Synthetic-%1").arg(number));
+        const auto document = qEnvironmentVariable("WR_DOCUMENT");
+        setTitle(QString("Synthetic-%1").arg(number) +
+                 (document.isEmpty() ? QString() : " — " + document + " — Editor"));
     }
 
   private:

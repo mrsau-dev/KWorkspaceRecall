@@ -55,6 +55,8 @@ struct Slot {
     QString app;            ///< Normalized application ID or resource class.
     QString role;           ///< Optional window role, scoped to this app.
     QString hint;           ///< Opt-in digest of a caption, never the caption itself.
+    QStringList parts;      ///< Opt-in salted digests of bounded, distinct title components.
+    QString instance;       ///< Salted application instance name, when distinct from the class.
     QString key;            ///< Reserved for a validated persistent session key. Empty on KWin 6.6.7.
     QStringList desktops;   ///< Stable IDs. Empty explicitly means pinned to all desktops.
     QString output;         ///< Output UUID with connector fallback.

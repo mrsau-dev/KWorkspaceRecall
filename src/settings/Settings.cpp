@@ -319,8 +319,8 @@ class Settings final : public KCModule
         rules->addWidget(hintLabel);
         rules->addWidget(hints);
         rules->addWidget(
-            label(tr("Store a salted fingerprint to distinguish similar windows. Repeated titles can be "
-                     "recognized. To protect private windows, exclude the entire app.")));
+            label(tr("Store salted fingerprints of titles and their parts. A unique project name can "
+                     "identify a window after the document changes. Exclude private apps entirely.")));
         auto *history = group(layout);
         history->addWidget(label(tr("Local history"), true));
         history->addWidget(label(tr("Exclusions affect future saves. Forgetting layouts deletes existing "

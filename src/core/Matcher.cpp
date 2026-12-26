@@ -5,16 +5,48 @@
 
 namespace Restore
 {
+/// Index same-app evidence including controlled clients. Local to a single pure matching pass.
+struct Evidence {
+    QMap<QString, int> count; ///< All clients, including placeholders with a usable cached frame.
+    QMap<QString, QMap<QString, int>> parts; ///< Count titles and components per app to reject shared labels.
+    /// Count each validated component once per window. Empty hints contribute no evidence. No I/O.
+    explicit Evidence(const Layout &layout)
+    {
+        for (const auto &s : layout.windows) {
+            ++count[s.app];
+            if (!s.hint.isEmpty())
+                ++parts[s.app][s.hint];
+            for (const auto &part : s.parts)
+                ++parts[s.app][part];
+        }
+    }
+};
+
+/// Accept changed titles only for complete same-app groups with unique component evidence on both sides.
+/// Exact titles take precedence. Multiple competing edges are resolved by the caller via refusal.
+static bool related(const Slot &target, const Slot &w, const Evidence &saved, const Evidence &live)
+{
+    if (w.hint.isEmpty() || target.hint.isEmpty() || target.parts.isEmpty() || w.parts.isEmpty() ||
+        saved.count.value(w.app) < 2 || saved.count.value(w.app) != live.count.value(w.app))
+        return false;
+    const auto before = saved.parts.value(w.app);
+    const auto after = live.parts.value(w.app);
+    if (before.contains(w.hint) || after.contains(target.hint))
+        return false;
+    for (const auto &part : w.parts)
+        if (target.parts.contains(part) && before.value(part) == 1 && after.value(part) == 1)
+            return true;
+    return false;
+}
+
 Decisions match(const Layout &saved, const Layout &live, const QSet<QString> &controlled)
 {
     Decisions result;
     QMap<QString, QStringList> candidates;
     QMap<QString, int> contenders;
-    QMap<QString, int> savedCount, liveCount;
-    for (const auto &s : saved.windows)
-        ++savedCount[s.app];
-    for (const auto &s : live.windows)
-        ++liveCount[s.app];
+    const Evidence before(saved), after(live);
+    const auto &savedCount = before.count;
+    const auto &liveCount = after.count;
 
     for (auto [app, count] : savedCount.asKeyValueRange())
         result.missingCount += std::max(0, count - liveCount.value(app));
@@ -29,11 +61,17 @@ Decisions match(const Layout &saved, const Layout &live, const QSet<QString> &co
                 if (target.key != w.key)
                     continue;
             } else {
-                if (target.role != w.role || target.hint != w.hint)
+                if (target.role != w.role || (target.hint != w.hint && !related(target, w, before, after)))
                     continue;
-                // A residual singleton in a multi-window group is not unique evidence.
-                if (w.hint.isEmpty() && w.role.isEmpty() && (savedCount[w.app] != 1 || liveCount[w.app] != 1))
-                    continue;
+                if (savedCount.value(w.app) != 1 || liveCount.value(w.app) != 1) {
+                    // Instance names can separate two clients with identical roles and titles.
+                    // Missing names never break a tie, including for old saved layouts.
+                    if (!w.instance.isEmpty() && !target.instance.isEmpty() && target.instance != w.instance)
+                        continue;
+                    if (w.hint.isEmpty() && w.role.isEmpty() &&
+                        (w.instance.isEmpty() || w.instance != target.instance))
+                        continue;
+                }
             }
             candidates[handle].append(id);
             ++contenders[id];
@@ -49,10 +87,14 @@ Decisions match(const Layout &saved, const Layout &live, const QSet<QString> &co
             result.reasons[handle] = "ambiguous";
         else {
             result.pairs[handle] = options.first();
-            result.reasons[handle] = !w.key.isEmpty()    ? "persistent key"
-                                     : !w.hint.isEmpty() ? "approved hint"
-                                     : !w.role.isEmpty() ? "role"
-                                                         : "single application window";
+            const auto target = saved.windows.value(options.first());
+            result.reasons[handle] = !w.key.isEmpty()        ? "persistent key"
+                                     : w.hint != target.hint ? "unique title component"
+                                     : !w.hint.isEmpty()     ? "approved hint"
+                                     : !w.role.isEmpty()     ? "role"
+                                     : !w.instance.isEmpty() && w.instance == target.instance
+                                         ? "instance name"
+                                         : "single application window";
         }
     }
     return result;

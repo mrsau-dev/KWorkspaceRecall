@@ -34,6 +34,37 @@ class CoreTest final : public QObject
 {
     Q_OBJECT
   private Q_SLOTS:
+    /// Verify changed documents, clashing project evidence, missing peers and legacy records offline.
+    void identityEvidence()
+    {
+        auto saved = example();
+        const QString shared(64, 'a'), first(64, 'b'), second(64, 'c');
+        saved.windows["0"].parts = {shared, first};
+        saved.windows["1"].parts = {shared, second};
+        auto live = saved;
+        live.windows["0"].hint = "changed";
+        live.windows["1"].hint = "edited";
+        std::swap(live.windows["0"], live.windows["1"]);
+        QCOMPARE(match(saved, live).pairs.value("1"), "0");
+        QCOMPARE(match(saved, live).pairs.value("0"), "1");
+        QCOMPARE(parse(serialize(saved))->windows["0"].parts.size(), 2);
+        live.windows["0"].parts.append(first);
+        QVERIFY(!match(saved, live).pairs.contains("1"));
+        live.windows.remove("0");
+        QVERIFY(!match(saved, live).pairs.contains("1"));
+        saved.windows["0"].parts = {"raw"};
+        QVERIFY(!parse(serialize(saved)));
+        saved = example();
+        for (auto &slot : saved.windows)
+            slot.hint.clear();
+        saved.windows["0"].instance = first;
+        saved.windows["1"].instance = second;
+        live = saved;
+        std::swap(live.windows["0"], live.windows["1"]);
+        QCOMPARE(match(saved, live).pairs.value("0"), "1");
+        live.windows["0"].instance = first;
+        QVERIFY(match(saved, live).pairs.isEmpty());
+    }
     /// Simulate both transition edges and a simultaneous resize. Fail if either normal frame is lost.
     void fullscreen()
     {

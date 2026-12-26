@@ -118,7 +118,7 @@ def check_settings():
 ORACLE = """
 for (const w of workspace.windowList()) {
     if (!w.captionNormal.startsWith("Synthetic-")) continue;
-    const n = Number(w.captionNormal.split("-")[1]);
+    const n = parseInt(w.captionNormal.split("-")[1], 10);
     const d = workspace.desktops[n % 3];
     const x = 80 + (n % 4) * 830, y = 60 + Math.floor(n / 4) * 360;
     if (SEED) {
@@ -408,6 +408,8 @@ def session(order, seed=False, mode="normal"):
             assert "kworkspacerecall" in loaded and (not PEER or PEER in loaded), loaded
             print("Private KWin LoadedPlugins confirmed:", "kworkspacerecall", PEER or "")
             env = dict(os.environ, WAYLAND_DISPLAY="wr-test", QT_QPA_PLATFORM="wayland")
+            if mode == "projects":
+                env["WR_DOCUMENT"] = "before.txt" if seed else "after.txt"
             if mode == "staggered":
                 staggered(procs, out, env, seed)
                 return
@@ -605,7 +607,7 @@ def session(order, seed=False, mode="normal"):
             assert sorted(int(line[0]) for line in lines)==sorted(order)
             assert all(line[1]=="PASS" for line in lines), lines
             assert not status()["error"]
-            if seed and mode!="xcb":
+            if seed and mode not in ("xcb", "projects"):
                 check_freeze()
             else:
                 set_state(1)
@@ -720,6 +722,14 @@ if os.environ.get("WR_XCB"):
 if os.environ.get("WR_STATES"):
     session([0,1,2,3],mode="state-seed")
     session([3,2,1,0],mode="states")
+    sys.exit(0)
+if os.environ.get("WR_PROJECTS"):
+    session([0, 1, 2], seed=True, mode="projects")
+    session([2, 0, 1], mode="projects")
+    with sqlite3.connect(HOME / ".local/state/kworkspacerecall/history.db") as history:
+        for (body,) in history.execute("SELECT body FROM revisions"):
+            assert b"Synthetic-" not in body and b".txt" not in body
+    print("Changed documents, repeated editor names and reversed project windows matched privately")
     sys.exit(0)
 session(labels, seed=True)
 session([0,1],mode="ambiguous")
