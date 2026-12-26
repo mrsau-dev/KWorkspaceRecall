@@ -40,7 +40,8 @@ class Client final : public QRasterWindow
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
-    app.setDesktopFileName("org.example.restorefixture");
+    // Give separate fixture processes independent app identities without relying on window titles.
+    app.setDesktopFileName(qEnvironmentVariable("WR_FIXTURE_APP", "org.example.restorefixture"));
     std::vector<std::unique_ptr<Client>> windows;
     for (const auto &arg : app.arguments().mid(1)) {
         bool ok = false;

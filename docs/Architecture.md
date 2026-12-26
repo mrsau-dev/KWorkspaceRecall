@@ -47,9 +47,13 @@ The database transaction commits on the first signal because the helper may neve
 
 Plasma can present one pinned logout screen per output before KWin announces the session freeze. The helper removes these shell surfaces from incoming inventories and from the in-memory view of legacy checkpoints. This leaves historical rows intact and avoids waiting for logout screens that cannot reopen.
 
-### Decision 6 — End the observation period early for a complete layout
+### Decision 6 — Place ready applications independently
 
-The configured deadline starts with the first usable client. When every saved destination has a unique match, all target outputs and desktops are available and no client is waiting for ordinary geometry, the helper tracks the exact handle-to-slot map for 750 ms. Changes reset that timer. Its expiry requests a fresh inventory. The helper checks the map again, honors manual intervention and checks for conflicting placement scripts before issuing any commands. The original deadline stays armed while matches are incomplete. It still permits a partial placement. New clients arriving after the decision may require review.
+The configured deadline starts with the first usable client. The helper still matches the entire inventory. It groups eligible pairs by application and compares the number of pairs with both saved and live counts. Each complete group needs an unambiguous assignment, ordinary geometry, connected outputs and resolvable desktops. A missing monitor or a fullscreen placeholder delays the affected application. A placeholder without any application ID can be a competitor for any window, so it suspends all early decisions.
+
+The helper tracks the exact handle-to-slot pairs on a monotonic clock. A single window needs 150 ms of stability, equivalent to two normal bridge sampling intervals. Multiple windows of one application retain a 750 ms guard for changes in roles or approved titles. A change invalidates only that group's previous time. The earliest pending check triggers a fresh inventory through one shared timer. Before sending moves, the helper rechecks identity, destination, manual intervention and competing scripts. KWin can still reject a stale response.
+
+Each receipt reserves its destination for the session even if the window closes or becomes user-controlled. The original deadline remains available for unresolved groups and missing outputs. It ends when all destinations have receipts or the configured wait expires. At expiry the normal partial placement and output fallback rules apply. A confirmed launch failure retains its separate retry interval. No additional disk writes or blocking calls run in KWin.
 
 The source of truth for session semantics here is the matching 6.6.7 implementation in src/sm.cpp. The adapter listens to EffectsHandler::sessionStateChanged and reads SessionState by name. The private test driver alone uses setState values 0 for saving, 1 for quitting and 2 for normal. The version's interface XML describes a different mapping. A simulated state sequence cannot establish the order used by a physical logout.
 

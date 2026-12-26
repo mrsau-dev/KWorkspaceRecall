@@ -50,7 +50,7 @@ add_library(model STATIC src/core/Layout.cpp src/core/Matcher.cpp)
 target_link_libraries(model PUBLIC -l:libQt6Core.so.6)
 add_library(history STATIC src/storage/History.cpp)
 target_link_libraries(history PUBLIC model -l:libQt6Sql.so.6)
-add_executable(core-test tests/CoreTest.cpp)
+add_executable(core-test tests/CoreTest.cpp src/service/Readiness.cpp)
 meta(core-test tests/CoreTest.cpp)
 target_link_libraries(core-test PRIVATE history -l:libQt6Test.so.6)
 add_test(NAME core COMMAND core-test)
@@ -80,7 +80,8 @@ target_link_libraries(kworkspacerecall PRIVATE model -l:libkwin.so.6 -l:libQt6DB
 target_link_options(kworkspacerecall PRIVATE -Wl,-z,defs)
 set_target_properties(kworkspacerecall PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/kwin/plugins")
 
-add_executable(kworkspacerecall-service src/service/Coordinator.cpp src/service/LoginRetry.cpp)
+add_executable(kworkspacerecall-service src/service/Coordinator.cpp src/service/LoginRetry.cpp
+    src/service/Readiness.cpp)
 meta(kworkspacerecall-service src/service/LoginRetry.h)
 meta(kworkspacerecall-service src/service/Coordinator.cpp)
 target_link_libraries(kworkspacerecall-service PRIVATE history -l:libQt6DBus.so.6)

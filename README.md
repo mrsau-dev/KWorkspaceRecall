@@ -2,11 +2,13 @@
 
 Remember where your windows belong on KDE Plasma Wayland. KWorkspaceRecall saves your layout when you log out, restart or shut down. At the next login it returns reopened windows to their desktops, screens and tiles.
 
-**[v0.0.0](VERSION) · Kubuntu 26.04 · KWin Wayland 6.6.7 · x86-64**
+**[v0.0.1](VERSION) · Kubuntu 26.04 · KWin Wayland 6.6.7 · x86-64**
 
 [Install](#install) · [First use](#first-use) · [Settings](docs/Controls.md) · [Uninstall](#uninstall) · [Test results](docs/Testing.md) · [Changes](CHANGELOG.md)
 
 ## Install
+
+For the local 0.0.1 build, run `./upgrade.sh` from this checkout. The public command below installs the tagged 0.0.0 release.
 
 Open **Konsole** as your normal desktop user. Review the [installer](install.sh) and [build steps](upgrade.sh) before running downloaded code. Paste this line with **Ctrl+Shift+V**.
 
@@ -63,7 +65,9 @@ From a downloaded release, run `./upgrade.sh --check` to build and test without 
 4. Uncertain pairs stay in place. Moving a window manually vetoes automatic placement. The review control supports an explicit assignment.
 5. The plugin applies one accepted request per handle. KWin registers tiled windows with their destination desktops. The helper checks the visible edges after each desktop becomes active. A verified placement does not prove that a real document was identified correctly.
 
-The default **maximum startup wait is 15 seconds**, adjustable from 0.5 to 60 seconds. When every saved destination is available and the complete set of unique matches stays stable for 750 ms, the helper can place the windows early. Title matching remains off by default. Multiple otherwise identical windows can remain ambiguous.
+Each application can move as soon as its own windows and destinations are ready. A single matching window needs 150 ms of stable identity and a fresh KWin check. Multiple windows of one app need unique matches that stay stable for 750 ms. A brief appearance on the current desktop is possible while KWin identifies the window.
+
+The **maximum startup wait** defaults to 15 seconds, adjustable from 0.5 to 60 seconds. Leave it long enough for slow apps and monitors to appear. Ready apps can move during that time. Title matching remains off by default. Multiple otherwise identical windows can remain ambiguous.
 
 **Saving happens when leaving the session.** Ordinary changes stay in memory. Cancelling logout restores the previous saved layout. An empty or incomplete exit inventory keeps that layout too. **Save now** is useful before a risky operation. Sudden power loss or a missing session notification can leave the last saved layout unchanged.
 

@@ -305,6 +305,87 @@ exec "%s" 0
     print("Failed launch recovered once via KDE and verified independently on the saved desktop")
 
 
+def staggered(procs, out, env, seed):
+    """Measure placement on virtual desktops as unrelated clients arrive at different times.
+
+    Start separate fixture processes under the private compositor, appending them to the
+    caller's cleanup list. Seed three destinations or replay two with default settings.
+    KWin itself measures the time on the wrong desktop. Raise on delays or a wrong frame.
+    """
+    def launch(label):
+        """Start one numbered test client with its own app ID. Propagate launch errors to session()."""
+        child_env = dict(env, WR_FIXTURE_APP=f"org.example.staggered{label}")
+        client = sp.Popen([BUILD/"fixture", str(label)], env=child_env, stdout=out, stderr=out)
+        procs.append(client)
+        return client
+
+    if seed:
+        for label in range(3):
+            launch(label)
+        wait(lambda: len(status()["windows"]) == 3)
+        assert len({w["app"] for w in status()["windows"].values()}) == 3
+        script("seed-staggered", "const SEED=true;" + ORACLE)
+        wait(lambda: len({tuple(w["desktops"]) for w in status()["windows"].values()}) == 3)
+        set_state(1)
+        wait(lambda: status()["frozen"])
+        assert revisions() == [(status()["last"], "exit")]
+        return
+
+    # The oracle uses fixture labels and KWin signals only. Keep the third saved app closed.
+    script("time-desktops", """
+        workspace.windowAdded.connect(function(w) {
+            if (!w.captionNormal.startsWith("Synthetic-")) return;
+            const n = Number(w.captionNormal.split("-")[1]);
+            const start = Date.now();
+            w.desktopsChanged.connect(function() {
+                if (w.desktops.length === 1 && w.desktops[0] === workspace.desktops[n])
+                    print("ARRIVED", n, Date.now() - start);
+            });
+        });
+    """)
+    first = launch(1)
+    wait(lambda: len(status()["windows"]) == 1)
+    time.sleep(1)
+    before_second = "ARRIVED 1 " in LOG.read_text()
+    launch(2)
+    wait(lambda: sum(t["claimed"] for t in status()["targets"].values()) == 2, 18)
+    wait(lambda: LOG.read_text().count("ARRIVED ") >= 2)
+    times = [line.split("ARRIVED ")[1].split() for line in LOG.read_text().splitlines() if "ARRIVED " in line]
+    print("Window added to correct desktop (label, ms):", times)
+    assert status()["missing"] == 1 and status()["protected"]
+    script("verify-staggered", "const SEED=false;" + ORACLE)
+    wait(lambda: LOG.read_text().count("ORACLE") == 2)
+    assert all(f"ORACLE {n} PASS" in LOG.read_text() for n in (1, 2))
+    assert before_second and sorted(int(n) for n, _ in times) == [1, 2]
+    assert all(0 <= int(ms) < 1000 for _, ms in times), times
+
+    # A newly opened window must not reuse the first client's already consumed destination.
+    stop(first)
+    wait(lambda: len(status()["windows"]) == 1)
+    launch(1)
+    wait(lambda: len(status()["windows"]) == 2)
+    time.sleep(.65)
+    assert LOG.read_text().count("ARRIVED ") == 2
+    assert any(row["reason"] == "reserved" for row in status()["windows"].values())
+    # Act after KWin has mapped the window and the helper has started its 150 ms check.
+    # Initialization inside windowAdded can run before the bridge even sees that client.
+    launch(0)
+    wait(lambda: len(status()["windows"]) == 3)
+    assert not any(t["claimed"] for t in status()["targets"].values() if t["app"].endswith("staggered0"))
+    script("change-late-window", """
+        for (const w of workspace.windowList()) {
+            if (w.captionNormal === "Synthetic-0") w.desktops = [workspace.desktops[2]];
+        }
+    """)
+    wait(lambda: any(w["reason"] == "user-controlled" for w in status()["windows"].values()))
+    time.sleep(.65)
+    snapshot = status()
+    manual = [w for w in snapshot["windows"].values() if w["reason"] == "user-controlled"]
+    assert len(manual) == 1 and [snapshot["names"][d] for d in manual[0]["desktops"]] == ["C"]
+    assert sum(t["claimed"] for t in snapshot["targets"].values()) == 2
+    print("Independent placement, consumed destinations and early manual control passed")
+
+
 def session(order, seed=False, mode="normal"):
     """Create a separate compositor and helper. Require a correlated inventory and independent placement evidence."""
     procs = []
@@ -325,6 +406,9 @@ def session(order, seed=False, mode="normal"):
             assert "kworkspacerecall" in loaded and (not PEER or PEER in loaded), loaded
             print("Private KWin LoadedPlugins confirmed:", "kworkspacerecall", PEER or "")
             env = dict(os.environ, WAYLAND_DISPLAY="wr-test", QT_QPA_PLATFORM="wayland")
+            if mode == "staggered":
+                staggered(procs, out, env, seed)
+                return
             if mode=="retry":
                 recover_launch(procs, out, env)
                 return
@@ -601,6 +685,12 @@ count = int(sys.argv[1])
 assert 1 <= count <= 100
 check_settings()
 labels = list(range(10))
+if os.environ.get("WR_STAGGERED"):
+    (CONFIG / "KWorkspaceRecall/Service.conf").unlink()
+    session([], seed=True, mode="staggered")
+    for _ in range(count):
+        session([], mode="staggered")
+    sys.exit(0)
 if os.environ.get("WR_RETRY"):
     session([0],seed=True,mode="defaults")
     session([0],mode="retry")

@@ -232,7 +232,7 @@ class Settings final : public KCModule
         delay->setSingleStep(.5);
         delay->setSuffix(tr(" s"));
         delay->setToolTip(
-            tr("Wait up to this long for missing windows or screens. Complete layouts restore sooner."));
+            tr("Ready apps restore independently. This is the time allowed for late windows or screens."));
         auto *caption = new QLabel(tr("Maximum &wait"));
         caption->setBuddy(delay);
         wait->addSpacing(automatic->style()->pixelMetric(QStyle::PM_IndicatorWidth) +

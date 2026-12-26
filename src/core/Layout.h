@@ -105,7 +105,7 @@ QRectF project(QRectF frame, QRectF from, QRectF to, QSizeF minimum = QSizeF(1, 
 /// Compare corresponding edges within two logical pixels. Invalid rectangles never agree. Pure.
 bool near(QRectF a, QRectF b) noexcept;
 /**
- * @brief Assign unopposed identities once after the caller's bounded observation period.
+ * @brief Find unopposed identities in a single inventory. The caller checks stability before placement.
  * @param saved Protected source inventory.
  * @param live Entire current group, including windows under manual control.
  * @param controlled Handles that cannot be moved, but still count as competing evidence.

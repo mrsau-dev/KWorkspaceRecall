@@ -2,6 +2,7 @@
  * @brief Offline Qt Test regressions. Each slot runs synchronously on the test application's thread.
  * Failed assertions report the input and line to CTest. No user data or display is required.
  */
+#include "service/Readiness.h"
 #include "storage/History.h"
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -93,6 +94,66 @@ class CoreTest final : public QObject
         QCOMPARE(match(singleton, singleton).pairs.size(), 1);
         QVERIFY(match(singleton, singleton, {"x"}).pairs.empty());
         QCOMPARE(match(saved, {}).missing.size(), 10);
+    }
+    /// Drive two apps on a synthetic clock. Fail if an arrival delays a peer or consumes its deadline.
+    void independentWindows()
+    {
+        auto saved = example();
+        saved.windows["0"].app = "one";
+        saved.windows["1"].app = "two";
+        Layout live;
+        live.windows["a"] = saved.windows["0"];
+        Readiness pending;
+        auto pairs = match(saved, live).pairs;
+        QCOMPARE(pending.update(saved, live, pairs, 0).nextMs, 150);
+        live.windows["b"] = saved.windows["1"];
+        pairs = match(saved, live).pairs;
+        QCOMPARE(pending.update(saved, live, pairs, 90).nextMs, 60);
+        QVERIFY(pending.update(saved, live, pairs, 149).handles.isEmpty());
+        const auto first = pending.update(saved, live, pairs, 150);
+        QCOMPARE(first.handles, QSet<QString>{"a"});
+        QCOMPARE(first.nextMs, 90);
+        pairs.remove("a"); // Receipt from the first client. Eight unrelated windows are still absent.
+        const auto second = pending.update(saved, live, pairs, 240);
+        QCOMPARE(second.handles, QSet<QString>{"b"});
+        QCOMPARE(second.nextMs, 0);
+    }
+    /// Model a disappearing output, a competing window and a manual veto. No stale time may survive.
+    void unstableWindows()
+    {
+        auto saved = example();
+        auto slot = saved.windows["0"];
+        slot.hint.clear();
+        saved.windows = {{"0", slot}};
+        Layout live = saved;
+        Readiness pending;
+        const auto pairs = match(saved, live).pairs;
+        QCOMPARE(pending.update(saved, live, pairs, 0).nextMs, 150);
+        QCOMPARE(pending.update(saved, live, {}, 130).nextMs, 0);
+        QCOMPARE(pending.update(saved, live, pairs, 500).nextMs, 150);
+        live.windows["duplicate"] = slot;
+        QVERIFY(pending.update(saved, live, match(saved, live).pairs, 650).handles.isEmpty());
+        live = saved;
+        QCOMPARE(pending.update(saved, live, pairs, 660).nextMs, 150);
+        QVERIFY(pending.update(saved, live, match(saved, live, {"0"}).pairs, 815).handles.isEmpty());
+        QCOMPARE(pending.update(saved, live, pairs, 900).nextMs, 150);
+    }
+    /// Swap two unique hints before expiry and check that a complete multi-window group starts over.
+    void changedAssignments()
+    {
+        auto saved = example();
+        auto live = saved;
+        Readiness pending;
+        QCOMPARE(pending.update(saved, live, match(saved, live).pairs, 0).nextMs, 750);
+        std::swap(live.windows["0"].hint, live.windows["1"].hint);
+        const auto changed = match(saved, live).pairs;
+        QCOMPARE(pending.update(saved, live, changed, 700).nextMs, 750);
+        QVERIFY(pending.update(saved, live, changed, 750).handles.isEmpty());
+        QCOMPARE(pending.update(saved, live, changed, 1450).handles.size(), 10);
+        live.windows.remove("0");
+        const auto partial = pending.update(saved, live, match(saved, live).pairs, 1550);
+        QVERIFY(partial.handles.isEmpty());
+        QCOMPARE(partial.nextMs, 0);
     }
     /// Verify stable IDs, unambiguous names, pinned membership and refusal of ordinal guesses.
     void desktops()

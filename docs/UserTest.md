@@ -21,7 +21,7 @@ Already using the Debian package? Upgrade it normally. If settings report an old
 1. Open **Session**. **Save layout on logout or shutdown** and **Restore windows at login** are checked by default. Use **Apply** after changing them. No test command is required.
 2. Arrange open windows. Start with one per application so each has a unique match. Keep those windows open and save any work inside them.
 3. Log out, restart or shut down normally from Plasma. The helper saves the first complete, nonempty layout when KWin signals session end. Cancelling logout keeps the previous saved layout.
-4. Sign in to Plasma Wayland. Plasma or each application must reopen its own windows. Complete matches can be placed early. Missing windows or screens may take the full wait, normally 15 seconds.
+4. Sign in to Plasma Wayland. Plasma or each application must reopen its own windows. Watch a fast app on a different desktop. It should move as soon as its own matches settle, even if another app takes several seconds. Missing windows or screens may take the full wait, normally 15 seconds.
 5. Visit each desktop to check tile sizes. Open **Windows** and choose **Refresh** to see the results. Select **Needs review** rows to assign ambiguous windows. Optional title matching has [privacy implications](Controls.md).
 
 KWorkspaceRecall can retry an early failed launch for a saved app. It leaves Plasma's session preferences unchanged. It blocks placement if it detects Remember Window Positions or cannot check its status. Resolve that conflict before relying on automatic placement. The legacy `start-test` command explicitly changes the previous script preference and is unnecessary for normal operation.

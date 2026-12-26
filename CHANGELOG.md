@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.1 — Faster placement at login
+
+- Restore each application independently. A missing application no longer delays every other window.
+- Check single-window matches after 150 ms. Keep the 750 ms check for groups of windows from the same application and the configured maximum wait for late arrivals.
+- Reserve destinations once KWin acknowledges placement. A window opened after its predecessor closes cannot take the same slot again during startup.
+- Measure desktop changes directly in virtual KWin with staggered application launches and a missing saved app.
+
 ## 0.0.0 — First public release
 
 - Reset version numbering for the public repository. Earlier development builds are listed below for migration reference.

@@ -5,6 +5,7 @@
  * to fresh inventories. If this helper exits, the adapter has no independent restore loop.
  */
 #include "LoginRetry.h"
+#include "Readiness.h"
 #include "ipc/Protocol.h"
 #include "storage/History.h"
 #include <QCoreApplication>
@@ -13,10 +14,12 @@
 #include <QDBusContext>
 #include <QDBusReply>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
+#include <algorithm>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -69,6 +72,7 @@ class Coordinator final : public QObject, protected QDBusContext
     {
         for (auto *timer : {&deadline, &settle, &ready})
             timer->setSingleShot(true);
+        clock.start();
         ready.setTimerType(Qt::PreciseTimer);
         connect(&deadline, &QTimer::timeout, this, &Coordinator::decide);
         connect(&settle, &QTimer::timeout, this, &Coordinator::finish);
@@ -136,7 +140,7 @@ class Coordinator final : public QObject, protected QDBusContext
             !source.layout.windows.contains(id) ||
             live.windows.value(handle).app != source.layout.windows.value(id).app ||
             seen.value(handle).toObject().value("controlled").toBool() ||
-            seen.value(handle).toObject().contains("receipt") || claims.values().contains(id) ||
+            seen.value(handle).toObject().contains("receipt") || claims.contains(id) ||
             reasons.value(handle) != "ambiguous")
             return false;
         manual = {{handle, id}};
@@ -216,7 +220,7 @@ class Coordinator final : public QObject, protected QDBusContext
             targets[id] = QJsonObject{{"app", s.app},
                                       {"desktops", QJsonArray::fromStringList(s.desktops)},
                                       {"frame", rect(s.frame)},
-                                      {"claimed", claims.values().contains(id)}};
+                                      {"claimed", claims.contains(id)}};
         }
         return QString::fromUtf8(wire({{"source", source.id},
                                        {"names", names},
@@ -407,55 +411,58 @@ class Coordinator final : public QObject, protected QDBusContext
         QDBusReply<bool> result = QDBusConnection::sessionBus().call(q, QDBus::Block, 300);
         return !result.isValid() || result.value();
     }
-    /// Cancel the pending early decision and clear its identities. No input, I/O or failure result.
+    /// Cancel every early check and forget observed identities. No input, I/O or failure result.
     void resetReadiness() noexcept
     {
         ready.stop();
-        stablePairs.clear();
+        readiness = {};
     }
     /**
-     * @brief Allow a complete startup cohort to finish before the configured upper bound.
+     * @brief Schedule the earliest independent app check without extending the startup deadline.
      * @param decisions Fresh one-to-one matches after user intervention and ambiguity checks.
-     * @param eligible Saved destinations after exclusions, including the desktop and monitor identities.
-     * @details Arm a short stability timer, or mark this fresh inventory for placement.
-     * @note Incomplete, blocked or changing groups keep the original deadline. No window I/O here.
+     * @param eligible Saved destinations after exclusions.
+     * @return Stable handles for this inventory only. A fault, unknown app or inactive observation
+     * clears pending checks and returns no handles. Never sends a placement command.
      */
-    void checkReadiness(const Decisions &decisions, const Layout &eligible)
+    QSet<QString> earlyMatches(const Decisions &decisions, const Layout &eligible)
     {
-        if (!deadline.isActive() || !(automatic || requested) || incomplete || fault ||
-            eligible.windows.isEmpty() || decisions.pairs.size() != eligible.windows.size() ||
-            !claims.isEmpty() || !manual.isEmpty()) {
+        if (!deadline.isActive() || !(automatic || requested) || fault || unavailable.contains(QString())) {
             resetReadiness();
-            return;
+            return {};
         }
-        for (auto it = decisions.pairs.cbegin(); it != decisions.pairs.cend(); ++it) {
-            const auto window = seen.value(it.key()).toObject();
-            // Keep the full observation period for monitors that are still coming online.
-            auto target = eligible.windows.value(it.value());
+        QMap<QString, QString> candidates;
+        for (auto [handle, id] : decisions.pairs.asKeyValueRange()) {
+            const auto window = seen.value(handle).toObject();
+            auto target = eligible.windows.value(id);
+            // Delay only the affected app while its monitor, desktop or ordinary frame is missing.
             if (window.value("blocked").toBool() || window.contains("receipt") ||
-                !connectedOutputs.contains(target.output) || !resolveDesktops(target, eligible, live)) {
-                resetReadiness();
-                return;
-            }
+                unavailable.contains(target.app) || claims.contains(id) || manual.contains(handle) ||
+                manual.values().contains(id) || !connectedOutputs.contains(target.output) ||
+                !resolveDesktops(target, eligible, live))
+                continue;
+            candidates.insert(handle, id);
         }
-        if (stablePairs != decisions.pairs) {
-            stablePairs = decisions.pairs;
-            // Leave time for launch placeholders or duplicate windows to change the match set.
-            ready.start(750);
-        } else if (!ready.isActive()) {
-            // The timer only requested another inventory. Recheck the identities before consuming the deadline.
-            deadline.stop();
-            resetReadiness();
-            decideNow = true;
-        }
+        const auto result = readiness.update(eligible, live, candidates, clock.elapsed());
+        if (result.nextMs)
+            ready.start(result.nextMs);
+        else
+            ready.stop();
+        return result.handles;
     }
     /// Compute one plan on the helper thread. No command is issued twice. Propagate allocation failures to Inventory.
     QJsonObject plan()
     {
         QSet<QString> controlled;
-        for (auto i = seen.begin(); i != seen.end(); ++i)
-            if (i.value().toObject().value("controlled").toBool())
+        for (auto i = seen.constBegin(); i != seen.constEnd(); ++i) {
+            const auto observation = i.value().toObject();
+            if (observation.value("controlled").toBool())
                 controlled.insert(i.key());
+            // Reserve prior attempts before considering any new window. A later manual move
+            // or fullscreen transition must never free the destination for another client.
+            const auto slot = observation.value("receipt").toObject().value("slot").toString();
+            if (source.layout.windows.contains(slot))
+                claims.insert(slot);
+        }
         Layout eligible = source.layout;
         for (auto i = eligible.windows.begin(); i != eligible.windows.end();) {
             if (policy.value("exclude").toArray().contains(i->app))
@@ -465,7 +472,7 @@ class Coordinator final : public QObject, protected QDBusContext
         }
         auto decisions = match(eligible, live, controlled);
         missing = decisions.missingCount;
-        checkReadiness(decisions, eligible);
+        const auto early = earlyMatches(decisions, eligible);
         // A delayed recovery may place only the applications we actually relaunched. Existing
         // windows keep their original deadline and the bridge's one-attempt receipt protection.
         auto late = retry.lateMatches(decisions.pairs, live);
@@ -475,7 +482,8 @@ class Coordinator final : public QObject, protected QDBusContext
             else
                 ++it;
         }
-        if ((decideNow && (automatic || requested)) || !manual.empty() || retry.pending() || !late.isEmpty())
+        if ((decideNow && (automatic || requested)) || !early.isEmpty() || !manual.empty() ||
+            retry.pending() || !late.isEmpty())
             conflict = conflictDetected();
         if (retry.pending()) {
             if (automatic && retryEnabled && !conflict && !fault && !incomplete)
@@ -507,14 +515,12 @@ class Coordinator final : public QObject, protected QDBusContext
                 continue;
             }
             if (obs.contains("receipt")) {
-                claims[id] = selected;
                 reasons[id] = verify(target, actual, obs);
                 if (reasons[id] == "placement verified")
                     ++verified;
                 continue;
             }
-            if (claims.values().contains(selected) ||
-                (!manual.contains(id) && manual.values().contains(selected))) {
+            if (claims.contains(selected) || (!manual.contains(id) && manual.values().contains(selected))) {
                 reasons[id] = "reserved";
                 continue;
             }
@@ -524,8 +530,8 @@ class Coordinator final : public QObject, protected QDBusContext
                 reasons[id] = "identity pending";
                 continue;
             }
-            if (!fault && (manual.contains(id) || (decideNow && (automatic || requested)) ||
-                           (automatic && late.contains(id)))) {
+            if (!fault && (manual.contains(id) || early.contains(id) ||
+                           (decideNow && (automatic || requested)) || (automatic && late.contains(id)))) {
                 if (conflict) {
                     reasons[id] = "blocked: competing script or unknown state";
                     continue;
@@ -539,6 +545,14 @@ class Coordinator final : public QObject, protected QDBusContext
             settle.start(900);
         if (verified > 0 && verified == eligible.windows.size() && !incomplete && !settle.isActive())
             protectedSource = false;
+        // One slow launch must retain the original deadline, even after the first receipts.
+        if (deadline.isActive() && !eligible.windows.isEmpty() &&
+            std::all_of(eligible.windows.keyBegin(), eligible.windows.keyEnd(),
+                        [this](const QString &id) { return claims.contains(id); })) {
+            deadline.stop();
+            resetReadiness();
+            requested = false;
+        }
         if (decideNow)
             requested = false;
         decideNow = false;
@@ -558,16 +572,17 @@ class Coordinator final : public QObject, protected QDBusContext
     QJsonObject policy;             ///< Opt-in digests and exclusions.
     QJsonObject seen;               ///< Live-only control flags and placement receipts.
     QMap<QString, QString> reasons; ///< Per-window redacted report.
-    QMap<QString, QString> claims;  ///< Handled live windows and their consumed saved slots.
+    QSet<QString> claims;           ///< Consumed saved destinations stay reserved after a window closes.
     QMap<QString, QString> manual;  ///< Explicit review choices pending a fresh sample.
     qint64 exitRevision = 0;        ///< New exit row eligible for cancellation in this generation only.
     QTimer deadline;                ///< Bounded startup observation.
-    QTimer ready;                   ///< Require 750 ms of stable, complete matches before an early attempt.
-    QMap<QString, QString> stablePairs; ///< Candidate handle-to-slot identities for a fresh inventory check.
-    QTimer settle;                      ///< One verification request after placement.
-    int delay = 15000;                  ///< Configurable observation interval in milliseconds.
-    int excluded = 0;                   ///< Filtered client count.
-    int missing = 0;                    ///< Saved windows in absent application groups.
+    QTimer ready;                   ///< Request one fresh inventory for the earliest pending application.
+    QElapsedTimer clock;            ///< Monotonic time base shared by every startup group.
+    Readiness readiness;            ///< Independent, generation-local stability checks.
+    QTimer settle;                  ///< One verification request after placement.
+    int delay = 15000;              ///< Configurable observation interval in milliseconds.
+    int excluded = 0;               ///< Filtered client count.
+    int missing = 0;                ///< Saved windows in absent application groups.
     const bool armed = qEnvironmentVariableIntValue("KWORKSPACERECALL_ARMED") == 1; ///< Second explicit gate.
     bool conflict = false;        ///< Competing placement script or indeterminate script state.
     bool automatic = false;       ///< Login placement requires an armed helper and bridge.

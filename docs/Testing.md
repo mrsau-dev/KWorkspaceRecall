@@ -1,5 +1,13 @@
 # Verification record and release gates
 
+## KWorkspaceRecall 0.0.1
+
+Run `WR_STAGGERED=1 scripts/lab.sh 5` after building the package. The test saves three independent synthetic apps on different desktops with default preferences. It starts two of them a second apart, keeping the third closed during measurement. KWin timestamps each window's arrival and its change to the correct desktop. A separate script checks all four window edges. The first app must move before the second starts, and each must move within a second. The test also checks that reopening a closed window cannot reuse a claimed slot and that a manual desktop change wins during startup.
+
+On this virtual KWin desktop the 0.0.0 package took 14,582 ms and 13,444 ms for the first and second apps in one replay. With independent placement, ten observations across five replays ranged from 297 to 315 ms. These intervals begin at KWin's window-added signal and exclude application launch time. A physical login can differ. The first frame can still appear on the current desktop.
+
+The offline clock tests cover overlapping checks, late arrivals, disappearing candidates, competing windows, manual control, and changed assignments within one app. The tile lab keeps its five-second fallback checks for incomplete groups and missing monitors.
+
 ## KWorkspaceRecall 0.0.0
 
 Run `WR_RETRY=1 scripts/lab.sh 1` after packaging. The seed session saves a labeled window. A new session launches a disposable program that exits with code 16 once. A private D-Bus fixture supplies the failed unit metadata. The packaged scanner resolves an installed desktop entry by its window class, KDE launches the program again, and the virtual compositor independently checks the restored desktop and four frame edges. The fixture asserts exactly two launch attempts total. The lab never requests a real desktop login or retries a personal application.

@@ -9,7 +9,7 @@ Open **KWorkspaceRecall** from the launcher or System Settings. **Enable for thi
 | Session | Save layout on logout or shutdown | On by default. Save a complete nonempty layout once as Plasma ends the session. Ordinary edits remain in memory |
 | Session | Restore windows at login | On by default. Place windows after Plasma or an application reopens them. Previously disabled settings stay off |
 | Session | Retry apps that fail to start at login | On by default with automatic placement. Retry a confirmed early launch failure once through KDE if the saved app never appeared |
-| Session | Maximum wait | Allow 0.5 to 60 seconds after the first usable client. The default is 15 seconds. Complete matches can proceed after 750 ms of stability |
+| Session | Maximum wait | Allow 0.5 to 60 seconds for late windows and monitors. The default is 15 seconds. Each ready app can move sooner after a fresh check and 150 ms of stability for a single window or 750 ms for multiple windows |
 | Session | Saved layout | Show the number of eligible saved windows and the local save time |
 | Session | Save now | Immediately replace the login layout with the current complete arrangement. The panel requires a nonempty inventory |
 | Session | Restore now | Request a single attempt. Closed, already handled and manually moved windows stay untouched |
