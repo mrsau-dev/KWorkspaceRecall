@@ -8,19 +8,20 @@ Remember where your windows belong on KDE Plasma Wayland. KWorkspaceRecall saves
 
 ## Install
 
-For the local 0.0.1 build, run `./upgrade.sh` from this checkout. The public command below installs the tagged 0.0.0 release.
-
-Open **Konsole** as your normal desktop user. Review the [installer](install.sh) and [build steps](upgrade.sh) before running downloaded code. Paste this line with **Ctrl+Shift+V**.
+**Install or update to the latest stable version.** Open **Konsole** as your normal desktop user. Review the [installer](install.sh) and [build steps](upgrade.sh) before running downloaded code. Paste this line with **Ctrl+Shift+V**.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/v0.0.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/main/install.sh | bash
 ```
 
-1. Confirm any missing Ubuntu tools you want APT to install. The installer downloads the tagged source and matching KWin headers, checks the private headers against a pinned SHA-256 digest and builds a local Debian package.
-2. Wait for the tests on a temporary desktop. Review APT's package list and approve the KWorkspaceRecall installation. Your desktop password goes into the terminal prompt only.
-3. Save your work and sign out and back in when convenient. The installer enables this account without restarting KWin or signing you out.
+1. The installer uses Python 3 to find the highest stable `vX.Y.Z` tag on GitHub. It prints the selected version and downloads that tag's source. Preview tags such as `v1.0.0-rc.1` are ignored.
+2. Confirm any missing Ubuntu tools you want APT to install. The installer downloads matching KWin headers, checks the private headers against a pinned SHA-256 digest and builds a local Debian package.
+3. Wait for the tests on a temporary desktop. Review APT's package list and approve the KWorkspaceRecall installation. Your desktop password goes into the terminal prompt only.
+4. Save your work and sign out and back in when convenient. The installer enables this account without restarting KWin or signing you out.
 
-Run the same command to reinstall. If you used a development package numbered 0.2.0, 0.2.1 or 0.3.0, APT labels this release reset a downgrade. Your saved layouts and choices stay in place. Other newer versions are refused. See [package installation](docs/UserTest.md) for local archives and older installations.
+Run the same command again when you want an update. It also works for reinstalling. If you used a development package numbered 0.2.0, 0.2.1 or 0.3.0, APT labels this release reset a downgrade. Your saved layouts and choices stay in place. Other newer versions are refused.
+
+To **build and test without installing**, append `-s -- --check` after `bash`. To [choose a specific version](docs/UserTest.md#choose-a-version), append `-s -- --version 0.0.1` instead. You can combine both options.
 
 ## First use
 

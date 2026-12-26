@@ -74,7 +74,7 @@ install_package() {
     [[ $(dpkg-deb -f "$archive" Package) == kworkspacerecall && $(dpkg-deb -f "$archive" Version) == "$version" ]]
     installed=$(dpkg-query -W -f='${Version}' kworkspacerecall 2>/dev/null || true)
     if [[ -n $installed ]] && dpkg --compare-versions "$installed" gt "$version"; then
-        [[ $version == 0.0.0 && $installed =~ ^0\.(2\.[01]|3\.0)$ ]] ||
+        [[ $version =~ ^0\.0\.[01]$ && $installed =~ ^0\.(2\.[01]|3\.0)$ ]] ||
             { echo "A newer version ($installed) is installed. Stopping." >&2; return 1; }
         echo "Version reset from development build $installed to $version. APT will show a downgrade."
     fi

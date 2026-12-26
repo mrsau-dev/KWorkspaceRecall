@@ -2,7 +2,23 @@
 
 ## Install the package
 
-For a fresh download use the [one-line installer](../README.md#install). The following alternative is for a local build.
+For a fresh download or an update use the [one-line installer](../README.md#install). Running it again picks up the newest stable tag. Updates happen only when you run the command.
+
+### Choose a version
+
+Use the same URL to check the latest stable version without installing it.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/main/install.sh | bash -s -- --check
+```
+
+To install an exact release, add `--version`. Both `0.0.1` and `v0.0.1` select the same tag. This skips the GitHub tag lookup, which is useful if the public API rate limit is reached. The package's downgrade checks still apply.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/main/install.sh | bash -s -- --version 0.0.1
+```
+
+### Use a local build
 
 Use the local Debian package built for this KWin version. From the source checkout after [building](Development.md), install the package once for the computer.
 

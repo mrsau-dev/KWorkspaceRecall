@@ -2,6 +2,7 @@
 
 ## 0.0.1 — Faster placement at login
 
+- Install or update from one permanent URL. Select the highest stable version tag automatically, or use `--version` to choose a specific release. Keep `--check` for a test build without installation.
 - Restore each application independently. A missing application no longer delays every other window.
 - Check single-window matches after 150 ms. Keep the 750 ms check for groups of windows from the same application and the configured maximum wait for late arrivals.
 - Reserve destinations once KWin acknowledges placement. A window opened after its predecessor closes cannot take the same slot again during startup.

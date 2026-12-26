@@ -2,6 +2,8 @@
 
 ## KWorkspaceRecall 0.0.1
 
+The installer suite runs the Bash entry point through standard input with a temporary home, simulated GitHub requests and an inert archive. It checks numeric ordering across pages, preview filtering, version pins, option forwarding, bad inputs, incomplete downloads, version mismatches and cleanup. Run `python3 -I -B tests/test_installer.py` to reproduce it without a network connection. Use `./install.sh --check` for a separate online test of the stable tag.
+
 Run `WR_STAGGERED=1 scripts/lab.sh 5` after building the package. The test saves three independent synthetic apps on different desktops with default preferences. It starts two of them a second apart, keeping the third closed during measurement. KWin timestamps each window's arrival and its change to the correct desktop. A separate script checks all four window edges. The first app must move before the second starts, and each must move within a second. The test also checks that reopening a closed window cannot reuse a claimed slot and that a manual desktop change wins during startup.
 
 On this virtual KWin desktop the 0.0.0 package took 14,582 ms and 13,444 ms for the first and second apps in one replay. With independent placement, ten observations across five replays ranged from 297 to 315 ms. These intervals begin at KWin's window-added signal and exclude application launch time. A physical login can differ. The first frame can still appear on the current desktop.
