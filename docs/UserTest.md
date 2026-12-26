@@ -1,26 +1,40 @@
-# Trying KWorkspaceRecall on Plasma Wayland
+# Installing KWorkspaceRecall on Plasma Wayland
 
-Run `scripts/install-user.sh` from a tested build as the desktop user. A fresh installation starts the helper in observation mode and leaves the previous placement script as configured. A user service drop-in adds the private Qt plugin directory to KWin when it next starts.
+## Install the package
 
-### Updating KWorkspaceRecall
+Use the local Debian package built for this KWin version. From the source checkout after [building](Development.md), install the package once for the computer.
 
-Run the same installer to upgrade the original 0.1.1 configuration or refresh 0.1.2. It checks the installed files, updates [plugin discovery](Discovery.md) and reloads the user service manager. Existing preferences, automatic placement, history and shortcuts stay as configured. If the installer reports a custom file, review the edit before retrying. A normal Plasma Wayland sign-in will pick up the new path. **Skip the first-test steps when updating discovery.** The test action changes placement preferences.
+```bash
+sudo apt install "./builddir/kworkspacerecall_$(cat VERSION)_$(dpkg --print-architecture).deb"
+```
 
-### Upgrading the previous name
+Run **one** of the following as the desktop user, without sudo.
 
-For a 0.1.0 Workspace Restore installation with its helper running and its bridge still inactive, use `scripts/migrate-user.sh` after building instead of the fresh installer. It moves preferences and history into the new directories and forwards `~/.local/bin/workspace-restore` to `~/.local/bin/kworkspacerecall`. If the old bridge is already running, the script refuses a live switch. A completed upgrade needs no second installation.
+| Account | Command |
+| --- | --- |
+| New installation | `/usr/bin/kworkspacerecall enable` |
+| Existing 0.1.x installation | `/usr/bin/kworkspacerecall migrate` |
+| Already using the Debian package | Upgrade the package normally. Existing account settings continue to apply. |
 
-### First test
+The explicit path selects the packaged command even when an older user launcher is first in PATH. A fresh account starts the helper in observation mode. The KWin bridge is disabled by default for accounts that have not opted in.
+
+## Upgrading an existing installation
+
+The [migration](Discovery.md) checks the known release files and refuses custom edits. Versions 0.1.1 and 0.1.2 keep the running helper, enabled state, automatic placement preference, history and keyboard shortcuts. The previous Workspace Restore 0.1.0 rename requires its helper running and its bridge inactive. The original command remains available through a compatibility link.
+
+Wait for a normal Wayland login for the packaged bridge to take over. Check `kworkspacerecall status` after login. **Skip the first-test steps for an upgrade.** The test action deliberately changes placement preferences.
+
+## First test for a new account
 
 1. **Sign out and back in once.** Save work first. KWin loads the observer on the new login. Until then the settings panel can say “Waiting for KWin”.
 2. Search for **KWorkspaceRecall** in the application launcher. Open **Review and diagnostics** and refresh. Check that ordinary windows appear. Start with one window per application. For multiple windows of the same application, optionally set approved desktop IDs under **Title matching for**, apply and refresh. Review the [privacy limitations](Controls.md) first.
-3. Arrange a few recognizable windows on different desktops. Leave fullscreen before the first test. From a terminal run `~/.local/bin/kworkspacerecall start-test`. Alternatively use the launcher's **Start restore test at next login** action. The command refuses an incomplete or empty inventory. It saves the arrangement, sets automatic placement on and disables Remember Window Positions for the next login. It does not log you out. Avoid changing the arrangement again before signing out.
+3. Arrange a few recognizable windows on different desktops. Leave fullscreen before the first test. From a terminal run `kworkspacerecall start-test`. Alternatively use the launcher's **Start restore test at next login** action. The command refuses an incomplete or empty inventory. It saves the arrangement, sets automatic placement on and disables Remember Window Positions for the next login. It does not log you out. Avoid changing the arrangement again before signing out.
 4. **Sign out and back in again.** Let KDE reopen the applications and allow the configured startup interval, normally 15 seconds. Review desktop membership, frame edges and any skipped windows. Verify identities yourself. The helper blocks placement if it still detects the competing script.
 
-Use `~/.local/bin/kworkspacerecall status` for a summary without titles. **Pause placement** stops new placement requests. Do not manually enable both engines. The automatic checkbox alone does not switch the previous script off.
+Use `kworkspacerecall status` for a summary without titles. **Pause placement** stops new placement requests. Do not manually enable both engines. The automatic checkbox alone does not switch the previous script off.
 
 ## Remove or recover
 
-Run `~/.local/bin/kworkspacerecall rollback` as the same user from a terminal or a text console. After checking the installation, it stops the helper and removes KWorkspaceRecall's program files, launcher, service, drop-in and startup key. The running compositor continues until the end of the session. If you want to use Remember Window Positions again, enable it yourself once KWorkspaceRecall is inactive. Removal leaves that script's setting unchanged.
+Run `/usr/bin/kworkspacerecall rollback` as each participating desktop user before removing the package. This stops that account's helper and removes its KWorkspaceRecall activation link, startup key, gate and managed compatibility links. The current KWin process can keep the bridge mapped until logout. Preferences, private history, shortcuts and other placement engines keep their settings.
 
-Preferences and private history are retained. If you want to delete layouts, use **Forget stored layouts** before rollback. Use the in-place update for a reinstall. A fresh install refuses to overwrite existing settings or data directories. The packaging rehearsal under `local/` is independent of this installation.
+To remove the system files after deactivation, run `sudo apt remove kworkspacerecall`. Package management does not edit home directories. If the package was removed first, reinstall it to run account rollback. The separately staged checkout under `local/` has its own removal command, `scripts/uninstall.sh`.

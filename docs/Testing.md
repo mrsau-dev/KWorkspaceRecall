@@ -1,20 +1,29 @@
 # Verification record and release gates
 
-## KWorkspaceRecall 0.1.2
+## KWorkspaceRecall 0.2.0
 
-The build passed all three CTest suites and Doxygen checked 86 indexed C++ functions, signals and slots. The staging removal check retained an unrelated file and directory. The discovery suite uses throwaway homes, real KConfig tools and stand-ins for the user manager and session bus. It checks in-place reinstall, both historical upgrade routes, refusal of edited files, rollback after injected failures, saved SQLite data, shortcuts, opt-ins, settings-launcher paths and both removal orders. The historical fixtures require the local Git history.
+The local Debian build passed all three CTest suites. The eight account tests use disposable homes, synthetic SQLite data, real KConfig tools and test substitutes for systemd and D-Bus. They cover fresh activation, repeat activation, migration from 0.1.0 through 0.1.2, refusal of edited files, recovery after injected failures, deactivation and preservation of opt-ins and shortcuts. Historical fixtures require local Git history.
 
-From a built checkout, run the process test in a systemd user session. It creates uniquely named temporary services and reloads the user manager during setup and cleanup. It never starts or stops the desktop's KWin unit.
+The package test unpacked the same archive twice into a disposable dpkg root, verified checksums and removed the package while retaining an unrelated plugin fixture. APT's simulation selected only KWorkspaceRecall. The virtual lab exercised the archive under a read-only overlay of /usr, with a separate home, runtime directory and session bus. The test reads process mappings to verify the actual locations of both the KWin module and the offscreen settings module.
+
+| Discovery condition | KWin reported both IDs | Replayed window placements |
+| --- | --- | --- |
+| No plugin path override | Yes | 10/10 |
+| Unrelated directory replacing the plugin path | Yes | 10/10 |
+
+Both runs loaded `kworkspacerecall` and KTileLock's `tilefullscreen` from standard plugin directories. Only the disposable profile enabled the second plugin for these tests. The full single-cycle Wayland suite also passed ambiguity handling, manual intervention, helper recovery, fullscreen capture, cancellation, pinned and tiled windows, pause, exclusions and history deletion. Confined fullscreen and a real post-migration login remain separate checks.
+
+To reproduce after building the package, use an installed second plugin's ID. Omit WR_PEER_ID to run the full single-plugin suite. Set WR_INSTALLED=1 to test the installed files directly.
 
 ```bash
-python3 tests/discovery_systemd.py
-# To include a second real module, provide the Qt plugin root containing kwin/plugins and its KWin ID.
-python3 tests/discovery_systemd.py --peer-root "$PEER_PLUGIN_ROOT" --peer-id "$PEER_PLUGIN_ID"
+tests/package.sh
+WR_PEER_ID=tilefullscreen scripts/lab.sh 1
+WR_PEER_ID=tilefullscreen WR_CONFLICT=1 scripts/lab.sh 1
 ```
 
-The reporter executed by each unit observed both provider orders, quoted paths, an empty path, repeated roots and the 0600 environment file. Stale-file handling, post-start cleanup, missing and failing commands, removal of either provider and removal of both passed. The disposable peer has an independent startup command and a separate file. It leaves installed peer hooks alone.
+## KWorkspaceRecall 0.1.2 (historical)
 
-The two-module run passed the reporter's actual path to private virtual KWin sessions. Each seed and replay checked the compositor's D-Bus owner and found both `kworkspacerecall` and KTileLock's `tilefullscreen` in `LoadedPlugins`. All ten synthetic windows returned to the expected desktops and frames in each path order. This verifies discovery and the ordinary placement workflow. A real Wayland login and confined-fullscreen behavior remain separate checks.
+This release used an additive startup hook. Process tests passed for both provider orders, stale-file cleanup, failed helpers and both removal orders. Version 0.2.0 retired this mechanism and its test harness.
 
 ## KWorkspaceRecall 0.1.1
 

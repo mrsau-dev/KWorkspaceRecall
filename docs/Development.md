@@ -23,7 +23,19 @@ The lint script requires clang-format-21, clang-tidy-21 and Clang's built-in hea
 
 The docs target runs Doxygen with private and static extraction and warnings as errors, then validates active XML entries using scripts/check-docs.py. Read builddir/docs/html/index.html locally. The checker covers indexed C++ functions, slots and signals. Python driver functions use docstrings. Bash launchers state their behavior at the top. Generated Qt code remains outside the repository.
 
-## Package rehearsal
+## Debian binary package
+
+Run `scripts/package-deb.sh` after a successful build. Install dpkg-dev, qt6-base-dev-tools and desktop-file-utils on the build host. The script checks Qt's reported plugin directory against the Debian multiarch triplet, runs CTest, stages under a temporary DESTDIR and uses dpkg-shlibdeps for the ELF dependencies. Additional runtime requirements and KWin ABI bounds live in `packaging/debian/control`. The archive has root-owned files and no maintainer scripts. Building requires no root access.
+
+```bash
+scripts/package-deb.sh
+tests/package.sh
+scripts/lab.sh 1
+```
+
+The package lifecycle test requires fakeroot. The lab needs bubblewrap with read-only overlay support. See [discovery](Discovery.md) for the package layout and [installation](UserTest.md) for account activation.
+
+## Checkout-only rehearsal
 
 ```bash
 scripts/install.sh
@@ -32,7 +44,7 @@ scripts/uninstall.sh
 
 Installation stages the Qt helper, version-specific module, settings plugin, launcher and documentation under local/ inside the repository. Removal validates paths and deletes only files recorded in its manifest. An existing prefix is refused. Do not run either step with sudo.
 
-The stage is intentionally inactive. The lab adds a private Qt plugin path, starts the helper on a disposable session bus and supplies the explicit placement gate to both processes. The [discovery test](Testing.md) can enable a second plugin in that private profile. See [per-user discovery](Discovery.md) for the separate active installer and its ownership checks.
+The checkout stage is intentionally inactive. The [private lab](Testing.md) uses the actual package contents under a temporary read-only view of /usr. It supplies the explicit placement gate to both processes and can enable a second plugin in the disposable profile.
 
 ## Storage compatibility
 

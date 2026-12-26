@@ -8,7 +8,7 @@ ConditionEnvironment=XDG_SESSION_TYPE=wayland
 [Service]
 Type=dbus
 BusName=org.kde.KWorkspaceRecall
-ExecStart=%h/.local/lib/kworkspacerecall/kworkspacerecall-service
+ExecStart=/usr/libexec/kworkspacerecall/kworkspacerecall-service
 Environment=KWORKSPACERECALL_ARMED=1
 UMask=0077
 Restart=on-failure

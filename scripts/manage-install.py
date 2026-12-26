@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -I
-"""KWorkspaceRecall's per-user, serial installer. Never reload KWin or import environment from the caller.
+"""Manage one desktop account after dpkg has installed the system files. Never restart KWin.
 
 All operations run on the invoking thread. Errors propagate to the transaction boundary.
-Only program files owned by this project enter the manifest. Preferences and SQLite data
+The old manifest only verifies a fixed set of user files. Preferences and SQLite data
 are never serialized by this tool, including during the previous product's rename.
 """
 from contextlib import ExitStack
@@ -28,14 +28,26 @@ UNIT = UNITS / (NEW + ".service")
 DROP = DROPS / (NEW + ".conf")
 APP = APPS / "org.kde.KWorkspaceRecall.desktop"
 MANIFEST = BASE / "installed.json"
-SCRIPTS = Path(__file__).resolve().parent
-PACKAGE = SCRIPTS.parent / "packaging"
-BUILD = SCRIPTS.parent / "builddir"
+PRIVATE = Path(__file__).resolve().parent
+PREFIX = PRIVATE.parents[1]
+NATIVE_UNIT = PREFIX / "lib/systemd/user" / UNIT.name
+NATIVE_APP = PREFIX / "share/applications" / APP.name
+COMMAND = PREFIX / "bin" / NEW
+GATE = PRIVATE / DROP.name
+WANT = UNITS / "plasma-workspace.target.wants" / UNIT.name
+CLI = BIN / NEW
 BRIDGE = Path("kwin/plugins/kworkspacerecall.so")
 PANEL = Path("plasma/kcms/systemsettings/kcm_kworkspacerecall.so")
 SERVICE = "kworkspacerecall.service"
 CONFIG = HOME / ".config/KWorkspaceRecall"
 STATE = HOME / ".local/state/kworkspacerecall"
+MANAGED = {
+    UNIT: "13e3da571c54526a441d7d6441ab68cb107d9305dc77c38ad7a690657c9b2943",
+    DROP: "772cde58e078a5e108f694c383ae67c563892040453e17efa9dd5e16e28b8e1b",
+    CLI: "9d460c74c0529baa0145177595fa278fadcf779dd60b8ff500eabc4a17c00207",
+    BASE / "kwin-plugin-path": "dfd955a04ab248d6ab7d4f23d7c1e6303aba8181d85d484a6146ed43f386ca23",
+    BASE / "manage-install.py": "1b1021ec1c17172bd4c3a272b262511671e878b07a47e6f705c91ccd0e38d2ac",
+}
 # Exact release files. Never infer ownership from a merged Environment= string or a substring match.
 LEGACY = {
     "workspace-restore.conf": "11ba234d2adbbd2531f4b5bb017f2682ba478a63552807294e5ffe84096c4874",
@@ -147,62 +159,92 @@ def program_files():
             BASE / "plugins" / BRIDGE, BASE / "plugins" / PANEL, BASE / (NEW + "-service")]
 
 
-def inventory():
-    """Return relative names and file digests for this installation. Raise if an expected file is unsafe."""
-    return {str(p.relative_to(HOME)): digest(p) for p in program_files()}
-
-
-def check_inventory():
-    """Compare every installed program with the manifest. Refuse edits without touching custom files."""
-    require(json.loads(regular(MANIFEST)) == inventory(), "Edited installation detected. No changes made.")
-
-
 def desktop():
-    """Render the application's desktop entry for the current HOME. Return bytes or raise on invalid text."""
+    """Recreate the 0.1.x desktop entry for verification only. Return bytes or raise on invalid text."""
     launcher = str(BIN / NEW)
     require(not any(c in launcher for c in '\r\n'), "Invalid launcher path")
     for char in ('\\', '"', '`', '$'):
         launcher = launcher.replace(char, '\\' + char)
     launcher = launcher.replace('\\', '\\\\').replace('%', '%%')
-    text = (PACKAGE / APP.name).read_text().replace("Exec=kcmshell6 kcm_kworkspacerecall",
-                                                    f'Exec="{launcher}" settings')
-    return (text + 'Actions=Test;\n\n[Desktop Action Test]\nName=Start restore test at next login\n'
-            f'Exec="{launcher}" gui-test\n').encode()
+    return NATIVE_APP.read_text().replace("/usr/bin/kworkspacerecall", f'"{launcher}"').encode()
 
 
-def discovery(undo):
-    """Register file recovery on undo, install discovery files and record ownership. Return nothing or raise."""
-    for name in ("kwin-plugin-path", "manage-install.py"):
-        change(undo, BASE / name, (SCRIPTS / name).read_bytes(), 0o700)
-    change(undo, BIN / NEW, (SCRIPTS / NEW).read_bytes(), 0o700)
-    change(undo, DROP, (PACKAGE / DROP.name).read_bytes())
-    change(undo, MANIFEST, json.dumps(inventory(), sort_keys=True).encode())
+def verify_link(path, target):
+    """Accept an absent path or the expected symbolic link. Return its presence or raise without writes."""
+    if not os.path.lexists(path):
+        return False
+    require(path.is_symlink() and os.readlink(path) == str(target), f"Preserving custom link: {path}")
+    return True
 
 
-def refresh(undo):
-    """Update a known installation and reload the manager. Return nothing or raise with rollback on undo.
+def swap_link(undo, path, target):
+    """Change a validated symlink to target or remove it for None. Return nothing. Register reversal on undo."""
+    if path.is_symlink():
+        old = os.readlink(path)
+        path.unlink()
+        undo.callback(path.symlink_to, old)
+    if target is not None:
+        path.symlink_to(target)
+        undo.callback(path.unlink)
 
-    No helper activation, preference writes, database operations or shortcut edits occur on this path.
-    """
-    require(regular(UNIT) == (PACKAGE / UNIT.name).read_bytes(), "Edited user service. No changes made.")
+
+def verify_previous(plugins):
+    """Check the 0.1.1 or 0.1.2 user files against known releases. Return owned paths or raise before writes."""
+    require(digest(UNIT) == MANAGED[UNIT] and regular(APP) == desktop(), "Edited service or desktop entry")
     if os.path.lexists(MANIFEST):
-        check_inventory()
-        require(regular(DROP) == (PACKAGE / DROP.name).read_bytes(), "Unknown discovery hook")
+        files = program_files()
+        expected = {str(p.relative_to(HOME)): digest(p) for p in files}
+        require(json.loads(regular(MANIFEST)) == expected, "Edited installation detected")
+        for path, fingerprint in MANAGED.items():
+            require(digest(path) == fingerprint, f"Unrecognized release file: {path}")
+        files.append(MANIFEST)
     else:
         known_release(DROP)
-        known_release(BIN / NEW)
-        for name in ("kwin-plugin-path", "manage-install.py"):
-            absent(BASE / name)
-        require(regular(APP) == desktop(), "Custom launcher. No changes made.")
-        # The pre-manifest installation must match this build's binaries exactly.
+        known_release(CLI)
+        absent(BASE / "kwin-plugin-path")
+        absent(BASE / "manage-install.py")
+        files = [UNIT, DROP, CLI, APP]
+        # This older release has no manifest. Only retire exact matches of the unchanged engines.
         for relative in (BRIDGE, PANEL):
-            require(regular(BASE / "plugins" / relative) == (BUILD / relative).read_bytes(),
-                    f"Unknown module {relative}")
-        require(regular(BASE / (NEW + "-service")) == (BUILD / (NEW + "-service")).read_bytes(),
-                "Unknown service binary")
-    undo.callback(system, "daemon-reload")
-    discovery(undo)
+            path = BASE / "plugins" / relative
+            require(regular(path) == (plugins / relative).read_bytes(), f"Unknown module: {relative}")
+            files.append(path)
+        service = BASE / (NEW + "-service")
+        require(regular(service) == (PRIVATE / service.name).read_bytes(), "Unknown service binary")
+        files.append(service)
+    for name, allowed in (("switched", (b"",)), ("previous-script", (b"true", b"false"))):
+        marker = BASE / name
+        if os.path.lexists(marker):
+            require(regular(marker).strip() in allowed, f"Custom marker retained: {marker}")
+            files.append(marker)
+    return files
+
+
+def reload_native():
+    """Reload the user manager and verify the selected service. Return None or raise on a shadowed unit."""
     system("daemon-reload")
+    actual = system("show", SERVICE, "-p", "FragmentPath", "--value")
+    require(actual == str(NATIVE_UNIT), "Packaged user service is shadowed")
+
+
+def switch_to_package(undo, plugins):
+    """Retire verified private files, pointing existing shortcuts and enablement at the package.
+
+    Use plugins as the installed Qt root for release checks. Never cycle the helper or change
+    any KWin key. Return None on success and propagate failures to the caller's undo stack.
+    """
+    files = verify_previous(plugins)
+    enabled = verify_link(WANT, UNIT)
+    undo.callback(system, "daemon-reload")
+    change(undo, DROP, GATE.read_bytes())
+    if enabled:
+        swap_link(undo, WANT, NATIVE_UNIT)
+    for path in files:
+        if path != DROP:
+            change(undo, path)
+    # Older shortcuts may contain a full ~/.local/bin path. Preserve their targets.
+    swap_link(undo, CLI, COMMAND)
+    reload_native()
 
 
 def restart_previous(name, enabled, active):
@@ -249,86 +291,92 @@ def retire_legacy(undo):
     for src, dst, _ in moves:
         src.rename(dst)
         undo.callback(dst.rename, src)
-    for name in ("previous-script", "switched"):
-        if (old / name).exists():
-            change(undo, BASE / name, regular(old / name))
     for path in [*tracked, old_app, BIN / OLD, old_drop, old_unit]:
         change(undo, path)
+    swap_link(undo, CLI, COMMAND)
     (BIN / OLD).symlink_to(NEW)
     undo.callback((BIN / OLD).unlink)
     undo.callback(set_plugin, "workspacerestoreEnabled", "true")
     set_plugin("workspacerestoreEnabled", "absent")
 
 
-def install(undo, migrate):
-    """Use migrate to select a legacy move or an install/refresh. Return nothing on success.
-
-    Validate ABI and ownership before deploying files. Record reversals on undo before
-    changing keys or activating the helper. Propagate errors to the transaction boundary.
-    """
+def packaged_plugins():
+    """Verify the configured package and its Qt files. Return the multiarch root or raise without mutations."""
+    require(run("dpkg-query", "-W", "-f=${Status}", NEW) == "install ok installed",
+            "Install the KWorkspaceRecall Debian package first")
     require(run("dpkg-query", "-W", "-f=${Version}", "kwin-wayland").startswith("4:6.6.7-")
             and os.getenv("XDG_SESSION_TYPE") == "wayland", "Requires KWin Wayland 6.6.7")
-    for item in (BUILD / (NEW + "-service"), BUILD / BRIDGE, BUILD / PANEL):
-        require(item.is_file() and "not found" not in run("ldd", item), f"Missing build or dependency: {item}")
-    if not migrate:
-        absent(UNITS / (OLD + ".service"))
-        if BASE.exists():
-            refresh(undo)
-            return
-    for path in [BASE, *program_files(), CONFIG, STATE]:
-        absent(path)
-    require(plugin("kworkspacerecallEnabled") == "absent", "Existing KWin setting")
-    previous = plugin("rememberwindowpositionsEnabled")
-    require(previous in ("true", "false"), "Unknown previous script state")
-    if migrate:
+    paths = list((PREFIX / "lib").glob("*/qt6/plugins/" + str(BRIDGE)))
+    require(len(paths) == 1, "Missing or ambiguous packaged KWin module")
+    plugins = paths[0].parents[2]
+    for item in (COMMAND, NATIVE_UNIT, NATIVE_APP, GATE, PRIVATE / (NEW + "-service"),
+                 plugins / BRIDGE, plugins / PANEL):
+        require(item.is_file() and not item.is_symlink(), f"Missing package file: {item}")
+    return plugins
+
+
+def activate(undo, action):
+    """Enable a new account or migrate a known installation. Return None or raise to unwind via undo.
+
+    Keep existing preferences and service enablement on a 0.1.1/0.1.2 upgrade or refresh.
+    Only fresh activation and the original 0.1.0 rename start a new helper.
+    """
+    plugins = packaged_plugins()
+    legacy = UNITS / (OLD + ".service")
+    if os.path.lexists(legacy):
+        require(action == "migrate", "Use the migrate command for Workspace Restore")
+        for path in [BASE, *program_files(), WANT]:
+            absent(path)
+        require(plugin("kworkspacerecallEnabled") == "absent", "Existing KWin setting")
         retire_legacy(undo)
+    elif os.path.lexists(UNIT) or os.path.lexists(MANIFEST):
+        switch_to_package(undo, plugins)
+        return
+    elif os.path.lexists(DROP):
+        require(regular(DROP) == GATE.read_bytes(), "Custom KWin drop-in retained")
+        absent(APP)
+        verify_link(CLI, COMMAND)
+        verify_link(WANT, NATIVE_UNIT)
+        reload_native()
+        return
     else:
+        require(action == "enable", "No recognized user installation to migrate")
+        for path in (CLI, APP, WANT, BASE / "plugins", BASE / "kwin-plugin-path"):
+            absent(path)
+        require(plugin("kworkspacerecallEnabled") == "absent", "Existing KWin setting")
         undo.callback(system, "daemon-reload")
-        change(undo, BASE / "previous-script", (previous + "\n").encode())
-    for relative in (BRIDGE, PANEL):
-        change(undo, BASE / "plugins" / relative, (BUILD / relative).read_bytes())
-    change(undo, BASE / (NEW + "-service"), (BUILD / (NEW + "-service")).read_bytes(), 0o700)
-    change(undo, UNIT, (PACKAGE / UNIT.name).read_bytes())
-    change(undo, APP, desktop())
-    run("desktop-file-validate", APP)
-    discovery(undo)
+    change(undo, DROP, GATE.read_bytes())
     undo.callback(set_plugin, "kworkspacerecallEnabled", "absent")
     set_plugin("kworkspacerecallEnabled", "true")
-    system("daemon-reload")
+    reload_native()
     undo.callback(system, "disable", "--now", SERVICE)
     system("enable", "--now", SERVICE)
     system("is-active", "--quiet", SERVICE)
-    result = run("qdbus6", "org.kde.KWorkspaceRecall", "/KWorkspaceRecall", "org.kde.KWorkspaceRecall1.Status")
-    require(not json.loads(result)["error"], "Service storage error")
+    summary = run("qdbus6", "org.kde.KWorkspaceRecall", "/KWorkspaceRecall", "org.kde.KWorkspaceRecall1.Status")
+    require(not json.loads(summary)["error"], "Service storage error")
     require(plugin("kworkspacerecallEnabled") == "true", "Startup key did not persist")
-    if migrate:
-        require(plugin("workspacerestoreEnabled") == "absent", "Old key still present")
 
 
 def remove(undo):
-    """Stop this helper and remove verified files and our key. Return nothing or raise with recovery on undo.
-
-    Keep saved data, preferences, user shortcuts and other providers' files intact.
-    """
-    check_inventory()
-    for marker, allowed in (("switched", (b"",)), ("previous-script", (b"true", b"false"))):
-        path = BASE / marker
-        if os.path.lexists(path):
-            require(regular(path).strip() in allowed, f"Custom marker retained: {path}")
+    """Deactivate this account only. Preserve package and saved data. Return None or raise for rollback on undo."""
+    absent(UNIT)
+    require(regular(DROP) == GATE.read_bytes(), "Custom KWin drop-in retained")
+    enabled = verify_link(WANT, NATIVE_UNIT)
+    alias = BIN / OLD
+    compat = verify_link(CLI, COMMAND)
     key = plugin("kworkspacerecallEnabled")
-    enabled = system("show", SERVICE, "-p", "UnitFileState", "--value") == "enabled"
+    reload_native()
     active = system("show", SERVICE, "-p", "ActiveState", "--value") == "active"
     undo.callback(restart_previous, SERVICE, enabled, active)
     system("disable", "--now", SERVICE)
-    undo.callback(set_plugin, "kworkspacerecallEnabled", key)
-    set_plugin("kworkspacerecallEnabled", "absent")
-    for path in [*program_files(), MANIFEST, BASE / "previous-script", BASE / "switched"]:
-        if path.exists():
-            change(undo, path)
-    alias = BIN / OLD
-    if alias.is_symlink() and os.readlink(alias) == NEW:
-        alias.unlink()
-        undo.callback(alias.symlink_to, NEW)
+    if key != "absent":
+        undo.callback(set_plugin, "kworkspacerecallEnabled", key)
+        set_plugin("kworkspacerecallEnabled", "absent")
+    if compat:
+        if alias.is_symlink() and os.readlink(alias) == NEW:
+            swap_link(undo, alias, None)
+        swap_link(undo, CLI, None)
+    change(undo, DROP)
     system("daemon-reload")
 
 
@@ -338,37 +386,43 @@ def interrupt(signum, frame):
 
 
 def main(action):
-    """Run install, migrate or remove under a private umask with isolated Qt settings.
+    """Run enable, migrate or rollback under a private umask with isolated Qt settings.
 
     Print the outcome and return None on success. Propagate errors after compensating changes.
     """
     os.umask(0o077)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    os.environ.pop("QT_PLUGIN_PATH", None)
     signal.signal(signal.SIGTERM, interrupt)
-    require(action in ("install", "migrate", "remove"), "Invalid installation action")
+    require(action in ("enable", "migrate", "rollback"), "Invalid installation action")
     if action == "migrate":
         require(not (LIB / OLD).is_symlink(), "Unexpected legacy program link")
     require(not BASE.is_symlink() and not (BASE / "plugins").is_symlink(), "Unexpected installation link")
     for path in program_files():
         require(not any(p.is_symlink() for p in path.parents if HOME in p.parents and p.is_relative_to(BASE)),
                 "Unexpected link in private program tree")
+    # Only prune directories belonging to the installation verified and retired below.
+    retired = None
+    if action != "rollback":
+        if os.path.lexists(UNITS / (OLD + ".service")):
+            retired = LIB / OLD
+        elif os.path.lexists(UNIT):
+            retired = BASE
     with ExitStack() as undo:
-        if action == "remove":
+        if action == "rollback":
             remove(undo)
         else:
-            install(undo, action == "migrate")
+            activate(undo, action)
         undo.pop_all()
-    if action in ("remove", "migrate"):
-        base = BASE if action == "remove" else LIB / OLD
+    if retired is not None:
         for directory in ("plugins/plasma/kcms/systemsettings", "plugins/plasma/kcms", "plugins/plasma",
                           "plugins/kwin/plugins", "plugins/kwin", "plugins", ""):
-            remove_empty(base / directory)
+            remove_empty(retired / directory)
     print("KWorkspaceRecall", action, "complete. KWin was not restarted.")
 
 
 if __name__ == "__main__":
     try:
+        require(len(sys.argv) == 2, "Specify enable, migrate or rollback")
         main(sys.argv[1])
     except (OSError, RuntimeError, ValueError, sp.SubprocessError, KeyboardInterrupt) as error:
         sys.exit(f"KWorkspaceRecall operation failed: {error}")

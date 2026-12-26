@@ -29,7 +29,7 @@ Forget clears stored revisions and compacts SQLite. It preserves settings and cr
 
 ## Rollback
 
-For the per-user installation, use `~/.local/bin/kworkspacerecall rollback`. It preserves layout data and automatic placement preferences. Other placement engines keep their current settings. See [User test](UserTest.md) for details.
+To deactivate the current account, use `/usr/bin/kworkspacerecall rollback` before removing the Debian package. It preserves layout data and automatic placement preferences. Other placement engines keep their current settings. See [User test](UserTest.md) for details.
 
 The test launcher uses a disposable home, display and bus. It removes its temporary profile on exit. The staged package has no active login hook. From a text console in the repository, run `scripts/uninstall.sh` if a local staging tree exists.
 

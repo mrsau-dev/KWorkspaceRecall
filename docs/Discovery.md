@@ -1,33 +1,45 @@
-# How KWin finds KWorkspaceRecall
+# Native plugin discovery
 
-The per-user installer owns one drop-in at `~/.config/systemd/user/plasma-kwin_wayland.service.d/kworkspacerecall.conf`. It keeps the existing `KWORKSPACERECALL_ARMED=1` gate and leaves the service's `ExecStart` intact. Automatic placement still requires the helper's existing opt-in and safety checks.
+The Debian package uses [Qt's installed plugin directory](https://doc.qt.io/qt-6/deployment-plugins.html). Run `qtpaths6 --plugin-dir` to see the distribution's path. On this amd64 build it is `/usr/lib/x86_64-linux-gnu/qt6/plugins`.
 
-## Startup sequence
+| Component | Package location |
+| --- | --- |
+| KWin bridge | `kwin/plugins/kworkspacerecall.so` under Qt's plugin directory |
+| Settings module | `plasma/kcms/systemsettings/kcm_kworkspacerecall.so` under the same directory |
+| Command and desktop action | `/usr/bin/kworkspacerecall` and `/usr/share/applications/org.kde.KWorkspaceRecall.desktop` |
+| User unit | `/usr/lib/systemd/user/kworkspacerecall.service` |
+| Helper, account manager and gate template | `/usr/libexec/kworkspacerecall/` |
 
-1. The drop-in declares `EnvironmentFile=-%t/kworkspacerecall-kwin.env`. Here `%t` is the user's runtime directory. The optional file supplies environment variables to this service alone.
-2. An early `ExecCondition` removes KWorkspaceRecall's own stale file before any provider's pre-start commands run. Otherwise an old file ordered after another provider's file could mask that provider's newly computed path.
-3. An `ExecStartPre` removes the same file immediately before the next `ExecStartPre` runs `%h/.local/lib/kworkspacerecall/kwin-plugin-path`. Systemd reads the environment files again for each command. A previous provider's contribution is now part of the helper's inherited `QT_PLUGIN_PATH`.
-4. The helper keeps nonempty entries in order, drops existing copies of its own directory including trailing-slash variants, and appends `$HOME/.local/lib/kworkspacerecall/plugins` once. It rejects line breaks and requires an absolute home directory without a colon. It doubles backslashes and escapes double quotes inside one double-quoted assignment. A mode-0600 temporary file in the same directory is closed and atomically renamed into place. No shell interprets the value.
-5. Later providers can extend this path in the same way. KWin inherits the final value. An `ExecStartPost` removes KWorkspaceRecall's file. All preparation and cleanup commands carry the systemd `-` prefix. A missing helper or failed write can lose this plugin for a login while still allowing KWin to start.
+The KWin bridge and settings panel no longer depend on `QT_PLUGIN_PATH`. An unrelated value can replace that variable without removing Qt's compiled-in plugin directory. The package does not set, clear or append to it. The launcher directly starts `kcmshell6 kcm_kworkspacerecall`. Duplicate plugin IDs or incompatible KWin ABIs remain separate problems.
 
-Each cooperating provider owns its own file and declares its file and preparation commands together. An independent provider that replaces the entire value later can still discard earlier entries. KWorkspaceRecall neither reads peer files nor changes the manager environment. The settings launcher calls the same helper with `--settings` and passes the composed value directly to `kcmshell6` without a runtime file.
+## Account boundary
 
-## Installation boundaries
+The package installs a disabled-by-default KWin plugin. It has no maintainer scripts that change home directories or start a service. Each participating account keeps one short drop-in at `~/.config/systemd/user/plasma-kwin_wayland.service.d/kworkspacerecall.conf`.
 
-The installer checks the Wayland session, matching KWin ABI and shared libraries. It discards the calling shell's Qt path locally before running installation tools. It never imports that path into systemd.
+```ini
+[Service]
+Environment=KWORKSPACERECALL_ARMED=1
+```
 
-- **0.1.1 refresh.** The static drop-in and command must match the previous release fingerprints. The user service, desktop entry and three installed binaries must match the package and build. The refresh installs the new hook, launcher, installer and inventory. It only requests a user-manager reload.
-- **Subsequent refresh.** The installer checks the fixed list of owned files against `~/.local/lib/kworkspacerecall/installed.json`. Edited files stop the update before service changes. Neither manifest data nor the combined service environment can add paths to the removal list.
-- **0.1.0 migration.** The older release's known unit, drop-in, command and desktop entry identify the installation. Migration requires its helper running and its bridge inactive. After stopping that helper, the installer moves the preferences directory and the entire SQLite directory, including any journals, then enables and checks the renamed service. The old command forwards to the new launcher.
-- **Recovery.** For handled errors the installer unwinds recorded operations in reverse order, restoring changed files and keys, moved directories and prior service activity as applicable. An interrupted power supply or an unavailable user manager can still require manual recovery. See [removal](UserTest.md#remove-or-recover) for the separate, explicit rollback action.
+This gate retains the compositor-side safety check. The helper unit sets its own gate. Automatic placement also requires the existing preference and the helper's runtime checks. There are no discovery commands, temporary environment files or changes to KWin's start command.
 
-## Checking a login
+## Migration and recovery
 
-A manager reload makes the drop-in available for the next launch. An already-running KWin keeps the environment it started with. After a normal Wayland login, check the compositor's loaded plugins and the helper's aggregate status.
+After installing the package, use the full command `/usr/bin/kworkspacerecall migrate` to bypass the old launcher. The manager checks package status, KWin version, expected modules and the account's existing files before retiring the old installation.
+
+- **0.1.2** requires an intact installation manifest, matching release fingerprints and a recognized service link. The migration retires the path helper and private modules, replaces the user service with the packaged unit and keeps the original launcher path as a link.
+- **0.1.1** has no manifest. Its service, static drop-in, launcher, desktop entry and binaries must match the known release and unchanged engines.
+- **0.1.0** requires an inactive old bridge. The manager stops the old helper, moves the complete configuration and database directories including SQLite journals, and activates the renamed service.
+- **Repeated activation** verifies the existing gate and reloads the manager. It leaves manually disabled services and plugin opt-ins alone.
+
+For 0.1.1 and 0.1.2, migration changes the service link only when it was enabled. A manager reload selects the packaged unit without replacing either running process. Existing executable mappings can refer to retired files until the next login. On handled failures the account manager reverses recorded changes. An unrecognized configuration is left for review. The system package and per-account activation are independent, so a failed migration leaves the package installed.
+
+## After the next normal login
 
 ```bash
 qdbus6 org.kde.KWin /Plugins org.kde.KWin.Plugins.LoadedPlugins
-~/.local/bin/kworkspacerecall status
+systemctl --user show kworkspacerecall.service -p FragmentPath
+kworkspacerecall status
 ```
 
-Look for `kworkspacerecall` and the IDs of the other enabled plugins. The runtime file normally disappears after startup. A static `systemctl show` of `Environment` cannot confirm the path seen by the launched process. The [disposable service test](Testing.md) captures that value directly.
+Look for `kworkspacerecall`, the packaged unit path and a ready bridge. The [test harness](Testing.md) also checks the mapped module files in private processes. See [account removal](UserTest.md#remove-or-recover) before uninstalling the Debian package.

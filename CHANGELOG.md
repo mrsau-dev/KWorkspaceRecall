@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 — Native Debian installation
+
+- Install both Qt modules under the distribution's multiarch plugin root. The launcher opens the KCM directly. Removed the path helper and temporary environment file.
+- Package the helper, user service, application entry and command together. The account-specific KWin configuration retains only the placement safety gate.
+- Move recognized 0.1.x installations to the package, retain shortcuts and opt-ins, and preserve custom files. The 0.1.1 and 0.1.2 switches leave the running helper and compositor in place.
+- Check unpack, reinstall and removal in a disposable dpkg root. Test both modules from a private view of the package with no plugin path override and with a conflicting one.
+
 ## 0.1.2 — KWin plugin discovery
 
 - Compose the Qt plugin path when KWin starts. The settings launcher also keeps inherited paths. Each launch adds KWorkspaceRecall exactly once.

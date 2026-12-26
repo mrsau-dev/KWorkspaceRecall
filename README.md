@@ -1,19 +1,20 @@
 # KWorkspaceRecall
 
-**0.1.2 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
+**0.2.0 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
 
 Restore the desktop, output, frame, tile and state of windows that KDE or an application reopens. Every eligible normal application window goes through the same policy. KDE remains responsible for launching applications.
 
-**Development build.** A fresh [per-user installation](docs/UserTest.md) starts in observation mode. An existing installation keeps its opt-ins. Version 0.1.2 adds the private plugin directory to KWin's inherited path at the next Wayland login. The native plugin uses private compositor APIs. Read the limits in [Testing](docs/Testing.md) before trying it on a working desktop.
+**Local Debian package.** The [package](docs/UserTest.md) installs the KWin bridge and System Settings module in Qt's standard plugin directories. Discovery works without a plugin path override. A fresh account starts in observation mode. An upgrade preserves existing opt-ins. Read the [test results and limits](docs/Testing.md) before using this development build.
 
 ## First run
 
-Use a matching x86-64 Qt 6 and KWin development environment, CMake 3.24+, Make, GCC with C++20, Doxygen, Python 3, Qt Test, Qt SQL with SQLite, Qt DBus, Qt Wayland and KDE Frameworks 6 KCMUtils. The lab also needs dbus-run-session, qdbus6, kwin_wayland and a functioning virtual backend.
+Use a matching x86-64 Qt 6 and KWin development environment, CMake 3.24+, Make, GCC with C++20, Doxygen, Python 3, Qt Test, Qt SQL with SQLite, Qt DBus, Qt Wayland and KDE Frameworks 6 KCMUtils. Packaging needs dpkg-dev, desktop-file-utils and qtpaths6. The lab also needs bubblewrap with read-only overlay support, dbus-run-session, qdbus6, kwin_wayland and a functioning virtual backend.
 
 Ubuntu's kwin-dev package omits private tile headers. Extract the matching KWin 6.6.7 source externally. The build reads those headers without compiling upstream sources. Set SDK to the prefix containing include/kwin, include/KF6, the multiarch Qt headers and lib/qt6/libexec/moc. It defaults to /usr. For example, from this repository with the matching source in a sibling directory, run
 
 ```bash
 scripts/build.sh -DKWIN_SOURCE="$PWD/../kwin-6.6.7"
+scripts/package-deb.sh
 scripts/lab.sh 1
 ```
 
@@ -37,7 +38,7 @@ The default observation period is **15 seconds**, adjustable from 500 ms to 60 s
 | How does the engine avoid swaps? | [Matcher](src/core/Matcher.cpp) |
 | Which code can move a window? | [KWin adapter](src/kwin/Placement.cpp) |
 | What happens during login or logout? | [Helper](src/service/Coordinator.cpp) and [decisions](docs/Architecture.md) |
-| How do local KWin plugins coexist? | [Startup ordering, ownership and recovery](docs/Discovery.md) |
+| How do local KWin plugins coexist? | [Native plugin directories and account migration](docs/Discovery.md) |
 | How are revisions protected? | [SQLite history](src/storage/History.cpp) |
 | What can I configure? | [Settings, privacy and recovery](docs/Controls.md) |
 | Which tests were run? | [Results and manual checks](docs/Testing.md) |

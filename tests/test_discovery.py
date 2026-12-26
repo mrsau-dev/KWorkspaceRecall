@@ -2,14 +2,15 @@
 import os
 from pathlib import Path
 import sqlite3
-import stat
+import json
+from hashlib import sha256
+import sys
 import subprocess as sp
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "builddir"
-HOOK = ROOT / "scripts/kwin-plugin-path"
+BUILD = Path(sys.argv.pop(1)) if len(sys.argv) == 2 else ROOT / "builddir"
 OLD = "workspace-restore"
 NEW = "kworkspacerecall"
 LEGACY = "c896891"
@@ -47,7 +48,23 @@ class DiscoveryTest(unittest.TestCase):
         self.env = dict(HOME=str(self.home), PATH=f"{shim}:/usr/bin", XDG_SESSION_TYPE="wayland",
                         LANG="C.UTF-8", XDG_RUNTIME_DIR=str(self.home), QT_QPA_PLATFORM="offscreen",
                         DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent-kwr-bus", QT_PLUGIN_PATH="/foreign")
+        self.prefix = self.home / "package/usr"
+        self.private = self.prefix / "libexec" / NEW
+        self.manager = write(self.private / "manage-install.py", (ROOT / "scripts/manage-install.py").read_bytes())
+        self.cmd = write(self.prefix / "bin" / NEW, (ROOT / "scripts" / NEW).read_bytes(), 0o700)
+        self.gate = write(self.private / (NEW + ".conf"), (ROOT / "packaging/kworkspacerecall.conf").read_bytes())
+        self.service = write(self.prefix / "lib/systemd/user/kworkspacerecall.service",
+                             (ROOT / "packaging/kworkspacerecall.service").read_bytes())
+        self.app = "org.kde.KWorkspaceRecall.desktop"
+        write(self.prefix / "share/applications" / self.app, (ROOT / "packaging" / self.app).read_bytes())
+        self.env["FRAGMENT"] = str(self.service)
+        self.plugin_files = ["kwin/plugins/kworkspacerecall.so", "plasma/kcms/systemsettings/kcm_kworkspacerecall.so"]
+        for relative in self.plugin_files:
+            write(self.prefix / "lib/mock-arch/qt6/plugins" / relative, (BUILD / relative).read_bytes())
+        write(self.private / (NEW + "-service"), (BUILD / (NEW + "-service")).read_bytes())
         self.units = self.home / ".config/systemd/user"
+        self.unit = self.units / (NEW + ".service")
+        self.want = self.units / "plasma-workspace.target.wants" / self.unit.name
         self.drops = self.units / "plasma-kwin_wayland.service.d"
         self.base = self.home / ".local/lib" / NEW
         self.bin = self.home / ".local/bin"
@@ -63,6 +80,7 @@ echo "$*" >> "$HOME/calls"
 case "$2" in
     show-environment) echo QT_PLUGIN_PATH=/inherited ;;
     show) case "$*" in
+        *FragmentPath*) echo "$FRAGMENT" ;;
         *ActiveState*) echo active ;;
         *UnitFileState*) echo enabled ;;
         *) echo QT_PLUGIN_PATH=/provider ;;
@@ -70,7 +88,7 @@ case "$2" in
 esac
 if [ "$2" = "$INJECT_FAILURE" ] && [ ! -e "$HOME/injected" ]; then touch "$HOME/injected"; exit 11; fi
 """, 0o700)
-        write(shim / "dpkg-query", "#!/bin/sh\necho 4:6.6.7-0ubuntu0.1\n", 0o700)
+        write(shim / "dpkg-query", '#!/bin/sh\ncase "$*" in *kwin-wayland*) echo 4:6.6.7-0ubuntu0.1 ;; *) echo "install ok installed" ;; esac\n', 0o700)
         write(shim / "kcmshell6", '#!/bin/sh\nprintf "%s" "$QT_PLUGIN_PATH"\n', 0o700)
         write(shim / "qdbus6", """#!/bin/sh
 case "$*" in
@@ -99,114 +117,132 @@ esac
         connection.close()
         return db, prefs
 
-    def test_path(self):
-        """Round-trip awkward characters, reject line breaks and verify private atomic replacement. Fail on mismatch."""
-        home = str(self.home) + """/space \"quote'\\some"""
-        root = home + "/.local/lib/kworkspacerecall/plugins"
-        dest = self.home / "kworkspacerecall-kwin.env"
-        for value, expected in [("", root), (":/a::/b:", "/a:/b:" + root),
-                                (root + ":/a:" + root, "/a:" + root)]:
-            write(dest, "stale", 0o644)
-            with dest.open() as before:
-                self.invoke(HOOK, dest, HOME=home, QT_PLUGIN_PATH=value)
-                self.assertEqual(before.read(), "stale")
-            self.assertEqual(stat.S_IMODE(dest.stat().st_mode), 0o600)
-            escaped = expected.replace("\\", "\\\\").replace('"', '\\"')
-            self.assertEqual(dest.read_text(), f'QT_PLUGIN_PATH="{escaped}"\n')
-        dest.unlink()
-        for sep in ("\n", "\r"):
-            self.invoke(HOOK, dest, QT_PLUGIN_PATH="a" + sep + "INJECT=1", ok=False)
-            self.invoke(HOOK, "--settings", HOME=home + sep, ok=False)
-            self.assertFalse(dest.exists())
+    def account(self, action, **options):
+        """Run the staged manager with the given action and options. Return its output or fail the test."""
+        return self.invoke("/usr/bin/python3", "-I", self.manager, action, **options)
 
-    def test_install_refresh_remove(self):
-        """Install twice, retain active preferences and peer files, then remove in each order. Fail on drift."""
-        self.invoke("scripts/install-user.sh")
-        db, prefs = self.history()
+    def previous(self, revision):
+        """Recreate the selected 0.1.x release with matching program files and enabled service. Fail on I/O errors."""
+        fileset = [
+            write(self.unit, released(revision, "packaging/kworkspacerecall.service")),
+            write(self.conf, released(revision, "packaging/kworkspacerecall.conf")),
+            write(self.launcher, released(revision, "scripts/kworkspacerecall"), 0o700),
+            write(self.base / (NEW + "-service"), (BUILD / (NEW + "-service")).read_bytes(), 0o700),
+        ]
+        for relative in self.plugin_files:
+            fileset.append(write(self.base / "plugins" / relative, (BUILD / relative).read_bytes()))
+        desktop = (ROOT / "packaging" / self.app).read_text().replace("/usr/bin/kworkspacerecall", f'"{self.launcher}"')
+        fileset.append(write(self.home / ".local/share/applications" / self.app, desktop))
+        self.want.parent.mkdir(parents=True)
+        self.want.symlink_to(self.unit)
+        (self.bin / OLD).symlink_to(NEW)
+        write(self.base / "previous-script", "true\n")
         write(self.base / "switched", "")
-        self.kw.write_text(self.kw.read_text().replace("positionsEnabled=true", "positionsEnabled=false"))
-        shortcut = write(self.home / ".config/kglobalshortcutsrc", "[fixture]\nkey=Test\n")
-        before = files(self.home)
+        if revision == "9e8d84b":
+            for name in ("kwin-plugin-path", "manage-install.py"):
+                fileset.append(write(self.base / name, released(revision, "scripts/" + name), 0o700))
+            manifest = {str(p.relative_to(self.home)): sha256(p.read_bytes()).hexdigest() for p in fileset}
+            write(self.base / "installed.json", json.dumps(manifest))
+        self.kw.write_text(self.kw.read_text().replace("positionsEnabled=true", "positionsEnabled=false")
+                           + "kworkspacerecallEnabled=true\n")
+
+    def test_package(self):
+        """Check shipped service and CLI text and actual inherited launcher environment. Fail on any path dependency."""
+        self.assertEqual(self.gate.read_text(), "[Service]\nEnvironment=KWORKSPACERECALL_ARMED=1\n")
+        for path in (self.manager, self.cmd, self.service, self.gate):
+            self.assertNotIn("QT_PLUGIN_PATH", path.read_text())
+        for value in ("", "/other provider:/foreign"):
+            self.assertEqual(self.invoke(self.cmd, "settings", QT_PLUGIN_PATH=value), value)
+        self.assertIn("ExecStart=/usr/libexec/kworkspacerecall/kworkspacerecall-service", self.service.read_text())
+
+    def test_enable(self):
+        """Enable, repeat, deactivate, then enable again with retained data. Assert only expected files change."""
+        self.account("enable")
+        db, prefs = self.history()
         self.calls.unlink()
-        self.invoke("scripts/install-user.sh")
-        self.assertEqual(self.calls.read_text(), "--user daemon-reload\n")
-        self.assertEqual(files(self.home), before)
-        own = str(self.base / "plugins")
-        inherited = """/quote' \\a:/with"space"""
-        self.assertEqual(self.invoke(self.launcher, "settings", QT_PLUGIN_PATH=f":{own}:{inherited}::{own}"),
-                         inherited + ":" + own)
-        if getattr(self, "peer_first", False):
-            self.peer.unlink()
-        foreign = write(self.base / "unowned", "keep")
-        self.invoke(self.launcher, "rollback")
-        for path in (db, prefs, shortcut):
-            self.assertEqual(path.read_bytes(), before[path.relative_to(self.home)])
-        self.assertEqual(foreign.read_text(), "keep")
-        self.assertFalse(self.hook.exists() or self.conf.exists())
-        self.assertEqual(self.peer.exists(), not getattr(self, "peer_first", False))
-        self.assertIn("rememberwindowpositionsEnabled=false", self.kw.read_text())
+        before = files(self.home)
+        self.account("enable")
+        self.assertEqual(before, files(self.home))
+        self.assertNotIn(" start ", self.calls.read_text())
+        self.account("rollback")
+        self.assertFalse(self.conf.exists())
+        self.assertTrue(self.peer.exists() and self.cmd.exists())
         self.assertNotIn("kworkspacerecallEnabled", self.kw.read_text())
+        self.account("enable")
+        for path in (db, prefs):
+            self.assertEqual(path.read_bytes(), before[path.relative_to(self.home)])
 
-    def test_peer_first(self):
-        """Remove only a synthetic peer before rollback. Reuse the same ownership and preference assertions."""
-        self.peer_first = True
-        self.test_install_refresh_remove()
-
-    def test_install_failure(self):
-        """Inject an activation failure. All preexisting files must survive and retry must work."""
+    def test_activation_failure(self):
+        """Inject failed activation and verify full file rollback before retry. Fail on drift."""
         before = files(self.home)
-        self.invoke("scripts/install-user.sh", INJECT_FAILURE="enable", ok=False)
-        self.assertEqual(files(self.home), before)
-        self.invoke("scripts/install-user.sh")
-
-    def test_failed_removal(self):
-        """Inject a failed reload during removal. Expect the verified files and enabled service to return."""
-        self.invoke("scripts/install-user.sh")
-        self.history()
-        before = files(self.home)
-        self.invoke(self.launcher, "rollback", INJECT_FAILURE="daemon-reload", ok=False)
-        self.assertEqual(files(self.home), before)
-        self.assertIn("--user start kworkspacerecall.service", self.calls.read_text())
-        self.invoke(self.launcher, "rollback")
-        self.assertTrue(self.peer.exists())
+        self.account("enable", ok=False, INJECT_FAILURE="enable")
+        self.assertEqual(before, files(self.home))
+        self.account("enable")
 
     def test_custom(self):
-        """A custom drop-in or user unit must prevent both refresh and removal before any service change."""
-        self.invoke("scripts/install-user.sh")
-        for file in (self.conf, self.units / (NEW + ".service"), self.launcher, self.hook):
-            data = file.read_bytes()
-            file.write_bytes(data + b"\n# keep me\n")
-            self.calls.unlink(missing_ok=True)
-            before = files(self.home)
-            self.invoke("scripts/install-user.sh", ok=False)
-            self.invoke(self.launcher, "rollback", ok=False)
+        """Ensure unknown gate contents survive activation, migration and removal with no service operations."""
+        write(self.conf, "[Service]\n# User customization\n")
+        before = files(self.home)
+        for action in ("enable", "migrate", "rollback"):
+            self.account(action, ok=False)
             self.assertEqual(before, files(self.home))
-            self.assertFalse(self.calls.exists())
-            file.write_bytes(data)
+        self.assertFalse(self.calls.exists())
 
-    @unittest.skipUnless((ROOT / ".git").exists(), "historical files require local Git history")
-    def test_static_upgrade(self):
-        """Recreate 0.1.1 from the original files. Reject custom edits and recover from a failed reload."""
-        self.invoke("scripts/install-user.sh")
-        self.history()
-        self.hook.unlink()
-        for name in ("manage-install.py", "installed.json"):
-            (self.base / name).unlink()
-        self.launcher.write_bytes(released(PREVIOUS, "scripts/kworkspacerecall"))
-        static = released(PREVIOUS, "packaging/kworkspacerecall.conf")
-        self.conf.write_bytes(static + b"# custom\n")
+    @unittest.skipUnless((ROOT / ".git").exists(), "historical fixtures require Git")
+    def test_managed(self):
+        """Migrate 0.1.2 with injected failure, retry and rollback. Assert all opt-ins and other providers survive."""
+        self.previous("9e8d84b")
+        db, prefs = self.history()
+        shortcut = write(self.home / ".config/kglobalshortcutsrc", "[fixture]\nkey=Test\n")
+        other = write(self.base / "custom", "retain")
         before = files(self.home)
-        self.invoke("scripts/install-user.sh", ok=False)
-        self.assertEqual(files(self.home), before)
-        self.conf.write_bytes(static)
-        before = files(self.home)
-        self.invoke("scripts/install-user.sh", INJECT_FAILURE="daemon-reload", ok=False)
-        self.assertEqual(files(self.home), before)
-        self.invoke("scripts/install-user.sh")
-        self.assertEqual(self.conf.read_bytes(), (ROOT / "packaging/kworkspacerecall.conf").read_bytes())
-        self.assertTrue(self.hook.exists())
+        self.account("migrate", ok=False, INJECT_FAILURE="daemon-reload")
+        self.assertEqual(before, files(self.home))
+        self.assertEqual(self.want.readlink(), self.unit)
+        self.account("migrate")
+        self.assertEqual(self.want.readlink(), self.service)
+        self.assertEqual(self.launcher.readlink(), self.cmd)
+        self.assertFalse(self.hook.exists() or self.unit.exists() or (self.base / "plugins").exists())
+        self.assertEqual(self.conf.read_bytes(), self.gate.read_bytes())
+        self.account("enable")
+        self.assertEqual(self.kw.read_bytes(), before[self.kw.relative_to(self.home)])
+        self.assertFalse(any(action in self.calls.read_text() for action in (" start ", " stop ", " enable ", " disable ")))
+        self.account("rollback")
+        self.assertFalse(self.launcher.is_symlink() or (self.bin / OLD).is_symlink())
+        for path in (db, prefs, shortcut, other, self.peer):
+            self.assertEqual(path.read_bytes(), before[path.relative_to(self.home)])
+        self.assertIn("rememberwindowpositionsEnabled=false", self.kw.read_text())
 
-    @unittest.skipUnless((ROOT / ".git").exists(), "historical files require local Git history")
+    @unittest.skipUnless((ROOT / ".git").exists(), "historical fixtures require Git")
+    def test_edited(self):
+        """Alter managed files and service links individually. Migration must fail before writing anything."""
+        self.previous("9e8d84b")
+        for path in (self.unit, self.launcher, self.hook, self.conf, self.base / "installed.json"):
+            original = path.read_bytes()
+            path.write_bytes(original + b"# custom\n")
+            before = files(self.home)
+            self.account("migrate", ok=False)
+            self.assertEqual(before, files(self.home))
+            path.write_bytes(original)
+        self.want.unlink()
+        self.want.symlink_to(self.peer)
+        self.account("migrate", ok=False)
+        self.assertEqual(self.want.readlink(), self.peer)
+        self.assertFalse(self.calls.exists())
+
+    @unittest.skipUnless((ROOT / ".git").exists(), "historical fixtures require Git")
+    def test_static(self):
+        """Migrate pre-manifest 0.1.1 with service disabled and peer removed. Assert it stays disabled."""
+        self.previous(PREVIOUS)
+        self.want.unlink()
+        self.peer.unlink()
+        self.account("enable")
+        self.assertFalse(self.want.is_symlink())
+        self.assertEqual(self.conf.read_bytes(), self.gate.read_bytes())
+        self.account("rollback")
+        self.assertFalse(self.peer.exists() or self.conf.exists())
+
+    @unittest.skipUnless((ROOT / ".git").exists(), "historical fixtures require Git")
     def test_legacy(self):
         """Migrate real 0.1.0 metadata and synthetic data. Inject failure and verify restoration before retry."""
         old = self.home / ".local/lib" / OLD
@@ -227,20 +263,18 @@ esac
         data, settings = db.read_bytes(), prefs.read_bytes()
         original = drop.read_bytes()
         drop.write_bytes(original + b"# edit\n")
-        self.invoke("scripts/migrate-user.sh", ok=False)
+        self.account("migrate", ok=False)
         self.assertFalse(self.calls.exists())
         drop.write_bytes(original)
         before = files(self.home)
-        self.invoke("scripts/migrate-user.sh", INJECT_FAILURE="enable", ok=False)
+        self.account("migrate", INJECT_FAILURE="enable", ok=False)
         self.assertEqual(files(self.home), before)
-        self.invoke("scripts/migrate-user.sh")
-        self.assertTrue(self.peer.exists() and self.conf.exists() and self.hook.exists())
+        self.account("migrate")
+        self.assertTrue(self.peer.exists() and self.conf.exists() and not self.hook.exists())
         self.assertEqual((self.home / ".local/state/kworkspacerecall/history.db").read_bytes(), data)
         self.assertEqual((self.home / ".config/KWorkspaceRecall/Service.conf").read_bytes(), settings)
-        self.assertEqual((self.base / "previous-script").read_text(), "false\n")
-        self.assertTrue((self.base / "switched").exists())
         self.assertTrue((self.bin / OLD).is_symlink())
-        self.invoke(self.launcher, "rollback")
+        self.account("rollback")
         self.assertFalse((self.bin / OLD).is_symlink())
 
 

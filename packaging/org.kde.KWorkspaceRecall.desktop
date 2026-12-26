@@ -3,5 +3,10 @@ Type=Application
 Name=KWorkspaceRecall
 Comment=Review saved placements and configure window matching
 Icon=preferences-desktop-virtual
-Exec=kcmshell6 kcm_kworkspacerecall
+Exec=/usr/bin/kworkspacerecall settings
 Categories=Qt;KDE;Settings;DesktopSettings;
+Actions=Test;
+
+[Desktop Action Test]
+Name=Start restore test at next login
+Exec=/usr/bin/kworkspacerecall gui-test

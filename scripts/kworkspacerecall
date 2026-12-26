@@ -3,7 +3,6 @@
 # Rollback works from a text console without invoking the compositor or ending the session.
 set -euo pipefail
 umask 077
-base="$HOME/.local/lib/kworkspacerecall"
 helper=org.kde.KWorkspaceRecall
 # Invoke one local helper method, bounded so an unavailable service cannot hang the launcher.
 control() {
@@ -36,7 +35,6 @@ start_test() {
         return 1
     fi
     [[ "$(control SaveNow)" == true ]] || { echo 'Save failed. No change to the existing engine.'; return 1; }
-    touch "$base/switched"
     plugin_setting rememberwindowpositionsEnabled false
     automatic true
     control Reload
@@ -44,7 +42,7 @@ start_test() {
 }
 case "${1:-settings}" in
     settings)
-        exec "$base/kwin-plugin-path" --settings
+        exec kcmshell6 kcm_kworkspacerecall
         ;;
     status) summary || true ;;
     start-test) start_test ;;
@@ -52,10 +50,10 @@ case "${1:-settings}" in
         kdialog --yesno "Save the current layout and use KWorkspaceRecall instead of Remember Window Positions at the next login? This does not log you out." || exit 0
         if result=$("$0" start-test 2>&1); then kdialog --msgbox "$result"; else kdialog --error "$result"; fi
         ;;
-    rollback)
+    enable|migrate|rollback)
         export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-        # The installed manager checks ownership and preserves preferences and all other providers.
-        exec /usr/bin/python3 -I "$base/manage-install.py" remove
+        # Only dpkg owns the binaries. These actions operate on the invoking account.
+        exec /usr/bin/python3 -I /usr/libexec/kworkspacerecall/manage-install.py "$1"
         ;;
-    *) echo 'Use settings, status, start-test or rollback.' >&2; exit 2 ;;
+    *) echo 'Use enable, migrate, settings, status, start-test or rollback.' >&2; exit 2 ;;
 esac

@@ -14,6 +14,15 @@ HOME = Path(os.environ["WR_PRIVATE"])
 assert HOME == Path.home() and Path(os.environ["XDG_RUNTIME_DIR"]) == HOME / "runtime"
 assert "DISPLAY" not in os.environ and "WAYLAND_DISPLAY" not in os.environ
 BUILD = Path("builddir").absolute()
+HELPER = "/usr/libexec/kworkspacerecall/kworkspacerecall-service"
+PLUGINS = Path(sp.check_output(["qtpaths6", "--plugin-dir"], text=True).strip())
+assert "QT_PLUGIN_PATH" not in os.environ
+if os.environ.get("WR_CONFLICT"):
+    # Emulate a later provider replacing the entire variable with an unrelated directory.
+    foreign = HOME / "unrelated plugins"
+    foreign.mkdir()
+    os.environ["QT_PLUGIN_PATH"] = str(foreign)
+print("Testing packaged discovery with", "a foreign path" if os.getenv("WR_CONFLICT") else "no path override")
 SERVICE = "org.kde.KWorkspaceRecall"
 KW = "org.kde.KWin"
 CONFIG = HOME / ".config"
@@ -86,6 +95,23 @@ def stop(proc):
             proc.wait()
 
 
+def mapped(child, relative):
+    """Read one private child's mappings. Return whether Qt mapped relative under the system root or raise on exit."""
+    if child.poll() is not None:
+        raise RuntimeError(f"Private process exited before loading {relative}")
+    return str(PLUGINS / relative) in Path(f"/proc/{child.pid}/maps").read_text()
+
+
+def check_settings():
+    """Open the packaged launcher offscreen on the private bus. Stop it after verification or raise on failure."""
+    child = sp.Popen(["/usr/bin/kworkspacerecall", "settings"], env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+    try:
+        wait(lambda: mapped(child, "plasma/kcms/systemsettings/kcm_kworkspacerecall.so"))
+        print("Verified native System Settings module")
+    finally:
+        stop(child)
+
+
 # This independent oracle uses the labeled surfaces, never the helper's assignment table.
 ORACLE = """
 for (const w of workspace.windowList()) {
@@ -154,7 +180,7 @@ def session(order, seed=False, mode="normal"):
     procs = []
     try:
         with LOG.open("w") as out:
-            procs.append(sp.Popen([BUILD/"kworkspacerecall-service"], stdout=out, stderr=out))
+            procs.append(sp.Popen([HELPER], stdout=out, stderr=out))
             wait(lambda: SERVICE in bus())
             extra=[]
             if mode=="xcb":
@@ -164,10 +190,10 @@ def session(order, seed=False, mode="normal"):
                                    "--socket","wr-test",*extra], stdout=out, stderr=out))
             wait(lambda: status()["configured"])
             confirm_owner(procs[1])
-            if PEER:
-                loaded = bus(KW, "/Plugins", "org.kde.KWin.Plugins.LoadedPlugins").splitlines()
-                assert "kworkspacerecall" in loaded and PEER in loaded, loaded
-                print("Private KWin LoadedPlugins confirmed:", "kworkspacerecall", PEER)
+            assert mapped(procs[1], "kwin/plugins/kworkspacerecall.so")
+            loaded = bus(KW, "/Plugins", "org.kde.KWin.Plugins.LoadedPlugins").splitlines()
+            assert "kworkspacerecall" in loaded and (not PEER or PEER in loaded), loaded
+            print("Private KWin LoadedPlugins confirmed:", "kworkspacerecall", PEER or "")
             env = dict(os.environ, WAYLAND_DISPLAY="wr-test", QT_QPA_PLATFORM="wayland")
             if mode=="ambiguous":
                 env["AMBIGUOUS"] = "1"
@@ -226,7 +252,7 @@ def session(order, seed=False, mode="normal"):
                 wait(lambda: SERVICE not in bus())
                 assert KW in bus()
                 assert bus(KW,"/Scripting","org.kde.kwin.Scripting.isScriptLoaded","rememberwindowpositions")=="false"
-                procs.append(sp.Popen([BUILD/"kworkspacerecall-service"],stdout=out,stderr=out))
+                procs.append(sp.Popen([HELPER],stdout=out,stderr=out))
                 wait(lambda: SERVICE in bus())
                 wait(lambda: status()["configured"] and len(status()["windows"])==len(order))
                 print("helper crash and reconnect passed")
@@ -349,6 +375,7 @@ if os.environ.get("WR_BASELINE"):
 
 count = int(sys.argv[1])
 assert 1 <= count <= 100
+check_settings()
 labels = list(range(10))
 if PEER:
     session(labels, seed=True)
