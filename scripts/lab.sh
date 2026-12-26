@@ -35,8 +35,8 @@ if [[ "${WR_INSTALLED:-}" != 1 ]]; then
     overlay=(--overlay-src /usr --overlay-src "$root/package/usr" --ro-overlay /usr
              --ro-bind /usr/bin/kwin_wayland /usr/bin/kwin_wayland)
 fi
-env -i PATH=/usr/bin LANG=C.UTF-8 HOME="$root" XDG_RUNTIME_DIR="$root/runtime" \
-    WR_PEER_ID="${WR_PEER_ID:-}" WR_CONFLICT="${WR_CONFLICT:-}" WR_TILES="${WR_TILES:-}" \
+env -i PATH=/usr/bin LANG=C.UTF-8 XDG_MENU_PREFIX=plasma- HOME="$root" XDG_RUNTIME_DIR="$root/runtime" \
+    WR_PEER_ID="${WR_PEER_ID:-}" WR_CONFLICT="${WR_CONFLICT:-}" WR_TILES="${WR_TILES:-}" WR_RETRY="${WR_RETRY:-}" \
     KWORKSPACERECALL_ARMED=1 WR_PRIVATE="$root" WR_XCB="${WR_XCB:-}" WR_BASELINE="${WR_BASELINE:-}" WR_STATES="${WR_STATES:-}" \
     TMPDIR="$root" dbus-run-session "${bus_options[@]}" -- bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc \
         "${scratch[@]}" --bind "$root" "$root" "${overlay[@]}" -- python3 -u tests/lab.py "${1:-1}"

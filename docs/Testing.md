@@ -1,5 +1,13 @@
 # Verification record and release gates
 
+## KWorkspaceRecall 0.0.0
+
+Run `WR_RETRY=1 scripts/lab.sh 1` after packaging. The seed session saves a labeled window. A new session launches a disposable program that exits with code 16 once. A private D-Bus fixture supplies the failed unit metadata. The packaged scanner resolves an installed desktop entry by its window class, KDE launches the program again, and the virtual compositor independently checks the restored desktop and four frame edges. The fixture asserts exactly two launch attempts total. The lab never requests a real desktop login or retries a personal application.
+
+The offline failure tests cover another nonzero exit code, old and late attempts, clean exits, a newer launch, service restarts, invalid paths, hidden apps and terminal entries. Account tests simulate cancelled removal, unrelated APT removals, APT failure, account deactivation and removal with saved preferences. Historical migration tests run only with the relevant full Git history. Use a full clone to reproduce them.
+
+A successful synthetic recovery does not guarantee a particular application can reopen a document. The retry depends on the user manager retaining a matching transient service. Test a real logout separately.
+
 ## KWorkspaceRecall 0.3.0
 
 Run `scripts/build.sh`, `scripts/package-deb.sh`, `tests/package.sh` and `scripts/lab.sh 1` in the [matching build environment](Development.md). The settings suite loads the native module offscreen, checks its three tabs and offline actions, exercises explicit opt-outs and Defaults, and verifies the original 1,021 ms wait survives an unrelated edit. The private KWin lab selects an ambiguous row in the packaged module and checks for ten compatible destinations.
@@ -113,4 +121,4 @@ Use disposable sessions first. Record expected identity, desktop, output and fra
 
 ## Remaining gaps
 
-KTileLock's confined-fullscreen behavior, real Plasma logout ordering, power loss, multiple physical displays, live applications, focus behavior and performance under load remain unverified. The first mapped frame is observed after KWin announces the client. No before-first-buffer placement guarantee is made. Matching after the deadline requires review or a new explicit attempt. Snapshot migration beyond initial schema creation, a full physical topology inventory, app-specific profile identifiers and automatic relaunch are outside this build.
+KTileLock's confined-fullscreen behavior, real Plasma logout ordering, power loss, multiple physical displays, live applications, focus behavior and performance under load remain unverified. The first mapped frame is observed after KWin announces the client. No before-first-buffer placement guarantee is made. Matching after the deadline requires review or a new explicit attempt. Snapshot migration beyond initial schema creation, a full physical topology inventory, app-specific profile identifiers and general application relaunch are outside this build.

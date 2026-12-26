@@ -1,26 +1,59 @@
 # KWorkspaceRecall
 
-**0.3.0 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
+Remember where your windows belong on KDE Plasma Wayland. KWorkspaceRecall saves your layout when you log out, restart or shut down. At the next login it returns reopened windows to their desktops, screens and tiles.
 
-Restore the desktop, output, frame, tile and state of windows that KDE or an application reopens. Every eligible normal application window goes through the same policy. KDE remains responsible for launching applications.
+**[v0.0.0](VERSION) · Kubuntu 26.04 · KWin Wayland 6.6.7 · x86-64**
 
-**Automatic sessions.** Open **KWorkspaceRecall** and choose **Enable for this account** once on a fresh installation. After the next Plasma Wayland login, arrange windows normally. KWorkspaceRecall saves their layout on logout, restart or shutdown and places reopened windows at the next login. No manual save or test command is required. An explicit opt-out still applies.
+[Install](#install) · [First use](#first-use) · [Settings](docs/Controls.md) · [Uninstall](#uninstall) · [Test results](docs/Testing.md) · [Changes](CHANGELOG.md)
 
-The [local Debian package](docs/UserTest.md) installs the KWin bridge and System Settings module in Qt's standard plugin directories. Discovery works without a plugin path override. Read the [test results and limits](docs/Testing.md) before using this development build.
+## Install
 
-## First run
-
-Use a matching x86-64 Qt 6 and KWin development environment, CMake 3.24+, Make, GCC with C++20, Doxygen, Python 3, Qt Test, Qt SQL with SQLite, Qt DBus, Qt Wayland and KDE Frameworks 6 KCMUtils. Packaging needs dpkg-dev, desktop-file-utils and qtpaths6. The lab also needs bubblewrap with read-only overlay support, dbus-run-session, qdbus6, kwin_wayland and a functioning virtual backend.
-
-Ubuntu's kwin-dev package omits private tile headers. Extract the matching KWin 6.6.7 source externally. The build reads those headers without compiling upstream sources. Set SDK to the prefix containing include/kwin, include/KF6, the multiarch Qt headers and lib/qt6/libexec/moc. It defaults to /usr. For example, from this repository with the matching source in a sibling directory, run
+Open **Konsole** as your normal desktop user. Review the [installer](install.sh) and [build steps](upgrade.sh) before running downloaded code. Paste this line with **Ctrl+Shift+V**.
 
 ```bash
-scripts/build.sh -DKWIN_SOURCE="$PWD/../kwin-6.6.7"
-scripts/package-deb.sh
-scripts/lab.sh 1
+curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/v0.0.0/install.sh | bash
 ```
 
-The build runs CTest and Doxygen. Open [generated API reference](builddir/docs/html/index.html) after building. See [development and packaging](docs/Development.md) for toolchain details and rollback.
+1. Confirm any missing Ubuntu tools you want APT to install. The installer downloads the tagged source and matching KWin headers, checks the private headers against a pinned SHA-256 digest and builds a local Debian package.
+2. Wait for the tests on a temporary desktop. Review APT's package list and approve the KWorkspaceRecall installation. Your desktop password goes into the terminal prompt only.
+3. Save your work and sign out and back in when convenient. The installer enables this account without restarting KWin or signing you out.
+
+Run the same command to reinstall. If you used a development package numbered 0.2.0, 0.2.1 or 0.3.0, APT labels this release reset a downgrade. Your saved layouts and choices stay in place. Other newer versions are refused. See [package installation](docs/UserTest.md) for local archives and older installations.
+
+## First use
+
+1. Open **KWorkspaceRecall** from the application menu. In **Session**, automatic saving and placement are on by default.
+2. Arrange a few windows. Leave them open and log out normally. On your next login, Plasma or each app must reopen its own windows.
+3. Check **Windows** for restoration results. Visit each virtual desktop to see its tiles at their final size. Where two windows are indistinguishable, select the row marked **Needs review** and confirm the correct destination.
+
+**When a launch fails**, KWorkspaceRecall can try the installed application once more. It checks for an early failed launch in this login, a saved window, a unique desktop entry and no sign that the app has already opened. It never replays an old command line. An app that Plasma did not try to launch stays closed. Turn this off under **Session → Retry apps that fail to start at login**.
+
+**Save now** and **Restore now** are optional. Normal changes stay in memory until the session ends. Cancelling logout preserves the previous layout. An incomplete or empty capture also retains it. Sudden power loss can lose recent changes.
+
+## Uninstall
+
+To stop using KWorkspaceRecall on this account only, run `kworkspacerecall disable`. To remove the Debian package for **all users**, first disable any other participating accounts. Then run the following as your normal desktop user.
+
+```bash
+kworkspacerecall uninstall
+```
+
+Review the removal plan and confirm. Saved layouts and preferences remain private to each account. Sign out and back in when ready to unload the current plugin. Use **Privacy → Forget layouts** before removal if you also want to delete this account's history.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| A window never opens | Check whether Plasma attempted to reopen the app. Only a confirmed early failure is eligible for retry. |
+| The app opens in the wrong place | Open **Windows**, refresh, check for missing displays and review ambiguous matches. |
+| Placement is blocked | Check for another placement script. The installer leaves other providers alone. |
+| Missing `curl` | Install it with `sudo apt install curl`. |
+| Matching KWin files unavailable | Check the installed version and run `sudo apt update`. Do not mix KWin versions. |
+| Custom account files detected | Review [migration and recovery](docs/Discovery.md). The installer preserves custom edits. |
+
+## Build from source
+
+From a downloaded release, run `./upgrade.sh --check` to build and test without installing software. See [development notes](docs/Development.md) for prerequisites and the manual build. The installer uses the same test and package scripts.
 
 ## How placement works
 
@@ -47,4 +80,8 @@ The default **maximum startup wait is 15 seconds**, adjustable from 0.5 to 60 se
 | What can I configure? | [Settings, privacy and recovery](docs/Controls.md) |
 | Which tests were run? | [Results and manual checks](docs/Testing.md) |
 
-Known limits include real Plasma shutdown timing, physical display changes, KTileLock confined fullscreen, and real login performance. The prototype does not restore process memory, unsaved buffers, tabs or terminal commands.
+Known limits include real Plasma shutdown timing, physical display changes, KTileLock confined fullscreen, and real login performance. KWorkspaceRecall does not restore process memory, unsaved buffers, tabs or terminal commands.
+
+## License
+
+KWorkspaceRecall is licensed under [GNU GPL version 2](LICENSE) or, at your option, any later version (SPDX `GPL-2.0-or-later`). External dependencies retain their respective licenses.

@@ -170,6 +170,7 @@ class Bridge final : public Plugin
                 {"excluded", excluded},
                 {"unavailable", unavailable},
                 {"frozen", effects && effects->sessionState() != SessionState::Normal},
+                {"armed", armed},
                 {"configured", !policy.isEmpty()}};
     }
     /// Send one asynchronous request on the compositor thread. Failure drops the batch and never moves a window.

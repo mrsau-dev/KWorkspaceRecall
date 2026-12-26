@@ -373,6 +373,12 @@ def activate(undo, action):
 def remove(undo):
     """Deactivate this account only. Preserve package and saved data. Return None or raise for rollback on undo."""
     absent(UNIT)
+    if not os.path.lexists(DROP):
+        # The package may still be installed after a per-account disable. Never infer ownership
+        # from another installation's KWin key or from a differently managed service.
+        absent(WANT)
+        require(plugin("kworkspacerecallEnabled") == "absent", "Unrecognized KWin activation")
+        return
     require(regular(DROP) == GATE.read_bytes(), "Custom KWin drop-in retained")
     enabled = verify_link(WANT, NATIVE_UNIT)
     alias = BIN / OLD
@@ -393,20 +399,46 @@ def remove(undo):
     system("daemon-reload")
 
 
+def uninstall(undo):
+    """Remove one native package after reviewing APT's plan. Run synchronously as the desktop user.
+
+    The caller owns the undo stack. Restore activation if APT refuses or fails while the
+    package is still installed. Never erase history, edit other users or request autoremove.
+    """
+    require(os.geteuid() != 0, "Run as your desktop user without sudo")
+    plan = run("apt-get", "--simulate", "--no-auto-remove", "remove", NEW)
+    removals = [line.split()[1].split(":")[0] for line in plan.splitlines() if line.startswith("Remv ")]
+    require(removals == [NEW], "APT did not propose removing only KWorkspaceRecall")
+    print(plan, flush=True)
+    require(input("Remove KWorkspaceRecall for all users and keep saved layouts? [y/N] ").strip().lower()
+            in ("y", "yes"), "Cancelled without removing any files")
+    sp.run(["sudo", "-v"], check=True)
+    remove(undo)
+    result = sp.run(["sudo", "apt-get", "--no-auto-remove", "remove", NEW])
+    installed = sp.run(["dpkg-query", "-W", "-f=${Status}", NEW], text=True, capture_output=True)
+    if installed.returncode == 0 and installed.stdout.strip() == "install ok installed":
+        raise RuntimeError("Package remains installed. Restoring account activation")
+    # APT may have removed the package even when a later trigger failed. Do not point at missing files.
+    undo.pop_all()
+    result.check_returncode()
+    system("daemon-reload")
+    print("Saved layouts and preferences retained. Sign out when convenient to unload the plugin.")
+
+
 def interrupt(signum, frame):
     """Abort on a termination signal so the transaction can unwind. The Python frame is unused."""
     raise InterruptedError(f"Interrupted by signal {signum}")
 
 
 def main(action):
-    """Run enable, migrate or rollback under a private umask with isolated Qt settings.
+    """Run activation, migration, deactivation or removal under a private umask with isolated Qt settings.
 
     Print the outcome and return None on success. Propagate errors after compensating changes.
     """
     os.umask(0o077)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     signal.signal(signal.SIGTERM, interrupt)
-    require(action in ("enable", "migrate", "rollback"), "Invalid installation action")
+    require(action in ("enable", "migrate", "disable", "uninstall", "rollback"), "Invalid installation action")
     if action == "migrate":
         require(not (LIB / OLD).is_symlink(), "Unexpected legacy program link")
     require(not BASE.is_symlink() and not (BASE / "plugins").is_symlink(), "Unexpected installation link")
@@ -415,13 +447,15 @@ def main(action):
                 "Unexpected link in private program tree")
     # Only prune directories belonging to the installation verified and retired below.
     retired = None
-    if action != "rollback":
+    if action in ("enable", "migrate"):
         if os.path.lexists(UNITS / (OLD + ".service")):
             retired = LIB / OLD
         elif os.path.lexists(UNIT):
             retired = BASE
     with ExitStack() as undo:
-        if action == "rollback":
+        if action == "uninstall":
+            uninstall(undo)
+        elif action in ("disable", "rollback"):
             remove(undo)
         else:
             activate(undo, action)
@@ -435,7 +469,7 @@ def main(action):
 
 if __name__ == "__main__":
     try:
-        require(len(sys.argv) == 2, "Specify enable, migrate or rollback")
+        require(len(sys.argv) == 2, "Specify enable, migrate, disable or uninstall")
         main(sys.argv[1])
-    except (OSError, RuntimeError, ValueError, sp.SubprocessError, KeyboardInterrupt) as error:
+    except (OSError, RuntimeError, ValueError, sp.SubprocessError, KeyboardInterrupt, EOFError) as error:
         sys.exit(f"KWorkspaceRecall operation failed: {error}")

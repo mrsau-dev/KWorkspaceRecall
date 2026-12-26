@@ -49,3 +49,9 @@ The checkout stage is intentionally inactive. The [private lab](Testing.md) uses
 ## Storage compatibility
 
 This is the first persistent schema. The former feasibility test used temporary files and had no deployed database. Empty schema 0 initializes transactionally. Unknown schemas and nonempty unversioned databases are refused. Never change the version number to force a database open. A future migration must back up the source, test upgrade and restore on synthetic revisions, validate the converted records and retain a recovery path. There is no existing production schema migration in this build.
+
+## Tagged installer
+
+The public entry point is `install.sh` at the repository root. It downloads a matching tagged archive into a temporary directory and invokes `upgrade.sh`. The driver checks the active session and APT tools, obtains headers in a private directory, verifies the Ubuntu KWin source digest and tests the resulting package in a separate virtual desktop. The login probe requires python3-dbus, python3-gi and gir1.2-glib-2.0. The KDE launcher comes from kde-cli-tools. Run `./upgrade.sh --check` to avoid package installation. If tools are missing this mode lists them and stops.
+
+Keep VERSION, the release pinned in install.sh, the README command and Doxyfile in sync. Run the full repository tests and a clean archive rehearsal before tagging. When publishing another release, keep the reset exception restricted to the original development packages.

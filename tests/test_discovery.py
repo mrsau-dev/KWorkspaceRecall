@@ -15,6 +15,9 @@ OLD = "workspace-restore"
 NEW = "kworkspacerecall"
 LEGACY = "c896891"
 PREVIOUS = "d13e801"
+HISTORY = (ROOT / ".git").exists() and all(
+    sp.run(["git","cat-file","-e",rev+"^{commit}"],cwd=ROOT,stderr=sp.DEVNULL).returncode==0
+    for rev in (LEGACY, PREVIOUS, "9e8d84b", "1908c09"))
 
 
 def released(revision, file):
@@ -97,10 +100,10 @@ case "$*" in
 esac
 """, 0o700)
 
-    def invoke(self, *args, ok=True, **overrides):
+    def invoke(self, *args, ok=True, answer=None, **overrides):
         """Run literal argv in the fixture, assert expected success/failure and return captured stdout. Bound runtime."""
         result = sp.run(args, cwd=ROOT, env={**self.env, **overrides}, text=True, timeout=15,
-                        stdout=sp.PIPE, stderr=sp.PIPE)
+                        stdout=sp.PIPE, stderr=sp.PIPE, input=answer)
         self.assertEqual(result.returncode == 0, ok, result.stderr + result.stdout)
         return result.stdout
 
@@ -178,6 +181,35 @@ esac
         self.assertTrue(self.peer.exists())
         self.assertFalse((self.home / ".config/KWorkspaceRecall/Service.conf").exists())
 
+    def test_uninstall(self):
+        """Simulate cancellation, extra removals, APT failure, retry and removal after disable. Never run sudo."""
+        shim=self.home/"shim"
+        write(shim/"apt-get", """#!/bin/sh
+echo 'Remv kworkspacerecall [0.0.0]'
+if [ -n "$EXTRA" ]; then echo 'Remv unrelated [1.0]'; fi
+""",0o700)
+        write(shim/"sudo", """#!/bin/sh
+if [ "$1" = -v ]; then exit 0; fi
+test "$*" = 'apt-get --no-auto-remove remove kworkspacerecall' || exit 2
+if [ -n "$FAIL_APT" ]; then exit 1; fi
+touch "$HOME/removed"
+""",0o700)
+        write(shim/"dpkg-query", (shim/"dpkg-query").read_text().replace(
+            "#!/bin/sh", '#!/bin/sh\nif [ -e "$HOME/removed" ]; then exit 1; fi'),0o700)
+        self.account("enable")
+        db,prefs=self.history()
+        original=(db.read_bytes(),prefs.read_bytes(),self.peer.read_bytes())
+        self.account("uninstall",answer="n\n",ok=False)
+        self.account("uninstall",answer="y\n",EXTRA="1",ok=False)
+        self.account("uninstall",answer="y\n",FAIL_APT="1",ok=False)
+        self.assertTrue(self.conf.exists() and not (self.home/"removed").exists())
+        self.assertIn("kworkspacerecallEnabled=true",self.kw.read_text())
+        self.account("disable")
+        self.account("uninstall",answer="y\n")
+        self.assertFalse(self.conf.exists())
+        self.assertTrue((self.home/"removed").exists())
+        self.assertEqual(original,(db.read_bytes(),prefs.read_bytes(),self.peer.read_bytes()))
+
     def test_enable(self):
         """Enable, repeat, deactivate, then enable again with retained data. Assert only expected files change."""
         self.account("enable")
@@ -211,7 +243,7 @@ esac
             self.assertEqual(before, files(self.home))
         self.assertFalse(self.calls.exists())
 
-    @unittest.skipUnless((ROOT / ".git").exists(), "historical fixtures require Git")
+    @unittest.skipUnless(HISTORY, "historical fixtures require full Git history")
     def test_managed(self):
         """Migrate 0.1.2 with injected failure, retry and rollback. Assert all opt-ins and other providers survive."""
         self.previous("9e8d84b")
@@ -236,7 +268,7 @@ esac
             self.assertEqual(path.read_bytes(), before[path.relative_to(self.home)])
         self.assertIn("rememberwindowpositionsEnabled=false", self.kw.read_text())
 
-    @unittest.skipUnless((ROOT / ".git").exists(), "historical fixtures require Git")
+    @unittest.skipUnless(HISTORY, "historical fixtures require full Git history")
     def test_edited(self):
         """Alter managed files and service links individually. Migration must fail before writing anything."""
         self.previous("9e8d84b")
@@ -253,7 +285,7 @@ esac
         self.assertEqual(self.want.readlink(), self.peer)
         self.assertFalse(self.calls.exists())
 
-    @unittest.skipUnless((ROOT / ".git").exists(), "historical fixtures require Git")
+    @unittest.skipUnless(HISTORY, "historical fixtures require full Git history")
     def test_static(self):
         """Migrate pre-manifest 0.1.1 with service disabled and peer removed. Assert it stays disabled."""
         self.previous(PREVIOUS)
@@ -265,7 +297,7 @@ esac
         self.account("rollback")
         self.assertFalse(self.peer.exists() or self.conf.exists())
 
-    @unittest.skipUnless((ROOT / ".git").exists(), "historical fixtures require Git")
+    @unittest.skipUnless(HISTORY, "historical fixtures require full Git history")
     def test_legacy(self):
         """Migrate real 0.1.0 metadata and synthetic data. Inject failure and verify restoration before retry."""
         old = self.home / ".local/lib" / OLD

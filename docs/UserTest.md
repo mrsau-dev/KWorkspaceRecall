@@ -2,6 +2,8 @@
 
 ## Install the package
 
+For a fresh download use the [one-line installer](../README.md#install). The following alternative is for a local build.
+
 Use the local Debian package built for this KWin version. From the source checkout after [building](Development.md), install the package once for the computer.
 
 ```bash
@@ -22,9 +24,11 @@ Already using the Debian package? Upgrade it normally. If settings report an old
 4. Sign in to Plasma Wayland. Plasma or each application must reopen its own windows. Complete matches can be placed early. Missing windows or screens may take the full wait, normally 15 seconds.
 5. Visit each desktop to check tile sizes. Open **Windows** and choose **Refresh** to see the results. Select **Needs review** rows to assign ambiguous windows. Optional title matching has [privacy implications](Controls.md).
 
-KWorkspaceRecall never launches applications or changes Plasma's session preferences. It blocks placement if it detects Remember Window Positions or cannot check its status. Resolve that conflict before relying on automatic placement. The legacy `start-test` command explicitly changes the previous script preference and is unnecessary for normal operation.
+KWorkspaceRecall can retry an early failed launch for a saved app. It leaves Plasma's session preferences unchanged. It blocks placement if it detects Remember Window Positions or cannot check its status. Resolve that conflict before relying on automatic placement. The legacy `start-test` command explicitly changes the previous script preference and is unnecessary for normal operation.
 
 ## Remove or recover
+
+Run `kworkspacerecall disable` to deactivate only this account. Use `kworkspacerecall uninstall` to deactivate this account and remove the system package after confirmation. The following separate steps remain available.
 
 Run `/usr/bin/kworkspacerecall rollback` as each participating desktop user before removing the package. This stops that account's helper and removes its KWorkspaceRecall activation link, startup key, gate and managed compatibility links. The current KWin process can keep the bridge mapped until logout. Preferences, private history, shortcuts and other placement engines keep their settings.
 

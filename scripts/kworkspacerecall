@@ -26,6 +26,7 @@ print("Bridge ready:",s["configured"],"   Capture paused:",s["suspended"])
 print("Eligible windows:",len(s["windows"]),"   Login layout:",s["source"])
 print("Save on logout or shutdown:",s.get("saveOnExit","Available after the next login"))
 print("Automatic:",s["automatic"],"   Storage error:",s["error"])
+print("Retry failed launches:",s.get("retryFailedLaunches","Available after login"),"   Requested:",s.get("retryCount",0))
 if not s["configured"] or s["suspended"] or s["incomplete"] or not s["windows"] or s["error"]:
     sys.exit(1)'
 }
@@ -61,10 +62,10 @@ case "${1:-settings}" in
         kdialog --yesno "Save the current layout and use KWorkspaceRecall instead of Remember Window Positions at the next login? This does not log you out." || exit 0
         if result=$("$0" start-test 2>&1); then kdialog --msgbox "$result"; else kdialog --error "$result"; fi
         ;;
-    enable|migrate|rollback)
+    disable|uninstall|enable|migrate|rollback)
         export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
         # Only dpkg owns the binaries. These actions operate on the invoking account.
         exec /usr/bin/python3 -I /usr/libexec/kworkspacerecall/manage-install.py "$1"
         ;;
-    *) echo 'Use enable, migrate, settings, status, start-test or rollback.' >&2; exit 2 ;;
+    *) echo 'Use enable, settings, status, disable, uninstall, migrate, start-test or rollback.' >&2; exit 2 ;;
 esac

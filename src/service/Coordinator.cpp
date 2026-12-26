@@ -4,6 +4,7 @@
  * The compositor never waits for this process. Commands are returned only as responses
  * to fresh inventories. If this helper exits, the adapter has no independent restore loop.
  */
+#include "LoginRetry.h"
 #include "ipc/Protocol.h"
 #include "storage/History.h"
 #include <QCoreApplication>
@@ -72,6 +73,7 @@ class Coordinator final : public QObject, protected QDBusContext
         connect(&deadline, &QTimer::timeout, this, &Coordinator::decide);
         connect(&settle, &QTimer::timeout, this, &Coordinator::finish);
         connect(&ready, &QTimer::timeout, this, &Coordinator::finish);
+        connect(&retry, &LoginRetry::refresh, this, &Coordinator::finish);
         last = source.id;
         lastTime = source.timestamp;
         Reload();
@@ -83,6 +85,7 @@ class Coordinator final : public QObject, protected QDBusContext
     /// Reload local settings and invalidate the previous policy. A new automatic run needs a fresh session.
     void Reload() noexcept
     {
+        retry.cancel();
         resetReadiness();
         QSettings settings;
         auto salt = settings.value("Salt").toString();
@@ -95,6 +98,7 @@ class Coordinator final : public QObject, protected QDBusContext
                   {"hints", apps(settings.value("Hints").toStringList())}};
         delay = std::clamp(settings.value("WaitMs", 15000).toInt(), 500, 60000);
         automatic = settings.value("Automatic", true).toBool() && armed;
+        retryEnabled = settings.value("RetryFailedLaunches", true).toBool();
         saveOnExit = settings.value("SaveOnExit", true).toBool();
         suspended = settings.value("Suspended", false).toBool();
         policy["suspended"] = suspended;
@@ -104,6 +108,7 @@ class Coordinator final : public QObject, protected QDBusContext
     /// Stop pending placement immediately. Keep the independent logout preference intact.
     void Pause() noexcept
     {
+        retry.cancel();
         automatic = false;
         requested = false;
         decideNow = false;
@@ -145,6 +150,7 @@ class Coordinator final : public QObject, protected QDBusContext
             return false;
         if (!write("manual"))
             return false;
+        retry.cancel();
         try {
             source = history.source();
             claims.clear();
@@ -222,6 +228,8 @@ class Coordinator final : public QObject, protected QDBusContext
                                        {"armed", armed},
                                        {"automatic", automatic},
                                        {"saveOnExit", saveOnExit},
+                                       {"retryFailedLaunches", retryEnabled},
+                                       {"retryCount", retry.count()},
                                        {"configured", configured},
                                        {"error", fault},
                                        {"incomplete", incomplete},
@@ -266,6 +274,8 @@ class Coordinator final : public QObject, protected QDBusContext
                 // Restarting the helper after a save in this same KWin session is not a login.
                 // Only a new bridge may automatically replay that layout. Manual restore remains available.
                 started = source.generation == gen;
+                retry.begin(automatic && retryEnabled && !suspended && !started && source.id &&
+                            envelope.value("armed").toBool());
                 last = source.id;
                 lastTime = source.timestamp;
                 exitRevision = 0;
@@ -310,6 +320,9 @@ class Coordinator final : public QObject, protected QDBusContext
                 beginExit();
                 return wire(reply);
             }
+            if (!envelope.value("armed").toBool())
+                retry.cancel();
+            retry.observe(live, unavailable);
             if (!started && source.id && !live.windows.empty()) {
                 started = true;
                 deadline.start(delay);
@@ -356,6 +369,7 @@ class Coordinator final : public QObject, protected QDBusContext
      */
     void beginExit() noexcept
     {
+        retry.cancel();
         frozen = true;
         deadline.stop();
         settle.stop();
@@ -452,8 +466,23 @@ class Coordinator final : public QObject, protected QDBusContext
         auto decisions = match(eligible, live, controlled);
         missing = decisions.missingCount;
         checkReadiness(decisions, eligible);
-        if ((decideNow && (automatic || requested)) || !manual.empty())
+        // A delayed recovery may place only the applications we actually relaunched. Existing
+        // windows keep their original deadline and the bridge's one-attempt receipt protection.
+        auto late = retry.lateMatches(decisions.pairs, live);
+        for (auto it = late.begin(); it != late.end();) {
+            if (seen.value(*it).toObject().contains("receipt"))
+                it = late.erase(it);
+            else
+                ++it;
+        }
+        if ((decideNow && (automatic || requested)) || !manual.empty() || retry.pending() || !late.isEmpty())
             conflict = conflictDetected();
+        if (retry.pending()) {
+            if (automatic && retryEnabled && !conflict && !fault && !incomplete)
+                retry.launch(eligible, policy.value("exclude").toArray());
+            else
+                retry.cancel();
+        }
         reasons = decisions.reasons;
         QJsonObject moves;
         int verified = 0;
@@ -495,7 +524,8 @@ class Coordinator final : public QObject, protected QDBusContext
                 reasons[id] = "identity pending";
                 continue;
             }
-            if (!fault && (manual.contains(id) || (decideNow && (automatic || requested)))) {
+            if (!fault && (manual.contains(id) || (decideNow && (automatic || requested)) ||
+                           (automatic && late.contains(id)))) {
                 if (conflict) {
                     reasons[id] = "blocked: competing script or unknown state";
                     continue;
@@ -516,6 +546,8 @@ class Coordinator final : public QObject, protected QDBusContext
         return moves;
     }
     History history;                ///< Helper-thread SQLite owner.
+    LoginRetry retry;               ///< Independent, single-use failed-launch recovery.
+    bool retryEnabled = true;       ///< User preference, also requires automatic placement and both gates.
     Revision source;                ///< Immutable login source until explicit manual replacement.
     Layout live;                    ///< Most recent complete enumeration.
     QString generation;             ///< Current KWin instance.

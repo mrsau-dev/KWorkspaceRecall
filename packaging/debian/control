@@ -6,7 +6,7 @@ Rules-Requires-Root: no
 
 Package: kworkspacerecall
 Architecture: any
-Depends: ${shlibs:Depends}, kwin-wayland (>= 4:6.6.7-0~), kwin-wayland (<< 4:6.6.8~), libkwin6 (<< 4:6.6.8~), libqt6sql6-sqlite, libkf6config-bin, libkf6kcmutils-bin, qdbus-qt6, kdialog, python3 (>= 3.10), systemd
+Depends: ${shlibs:Depends}, kwin-wayland (>= 4:6.6.7-0~), kwin-wayland (<< 4:6.6.8~), libkwin6 (<< 4:6.6.8~), libqt6sql6-sqlite, libkf6config-bin, libkf6kcmutils-bin, kde-cli-tools, qdbus-qt6, kdialog, python3 (>= 3.10), python3-dbus, python3-gi, gir1.2-glib-2.0, systemd
 Description: Restore placement of reopened windows on Plasma Wayland
  KWorkspaceRecall provides a KWin bridge, user session helper and KDE
  settings module. It records desktops, outputs, frames and tile placement.

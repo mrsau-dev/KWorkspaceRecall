@@ -273,12 +273,44 @@ def tile_cycle(seed, launched):
         print("Verified all eight tile owners and frame bounds through six desktop switches")
 
 
+def recover_launch(procs, out, env):
+    """Fail a synthetic app once and require one real relaunch and correct late placement on the private bus.
+
+    Own all subprocesses in the lab. The desktop entry deliberately differs from the window class.
+    Any extra launch, unmatched geometry or timeout fails the run. No real application is launched.
+    """
+    directory=HOME/".local/share/applications"
+    directory.mkdir(parents=True,exist_ok=True)
+    launcher=HOME/"launch-fixture"
+    launcher.write_text("""#!/bin/bash
+set -eu
+echo attempt >> "$HOME/attempts"
+if [[ ! -e "$HOME/failed" ]]; then touch "$HOME/failed"; exit 16; fi
+exec "%s" 0
+""" % (BUILD/"fixture"))
+    launcher.chmod(0o700)
+    (directory/"synthetic.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nCategories=Development;IDE;\nName=Retry fixture\nStartupWMClass=org.example.restorefixture\n"
+        f"Exec={launcher}\n")
+    sp.run(["kbuildsycoca6","--noincremental"],env=env,stdout=out,stderr=out,timeout=8,check=True)
+    stamp=time.monotonic_ns()//1000
+    assert sp.run([launcher],env=env,timeout=2).returncode==16
+    procs.append(sp.Popen([sys.executable,"tests/failure_bus.py",str(stamp)], stdout=out,stderr=out))
+    wait(lambda: (HOME/"test-bus-ready").exists())
+    wait(lambda: status()["retryCount"]==1, 19)
+    wait(lambda: any(row["reason"]=="placement verified" for row in status()["windows"].values()),8)
+    script("recovered","const SEED=false;"+ORACLE)
+    wait(lambda:"ORACLE 0 PASS" in LOG.read_text())
+    assert (HOME/"attempts").read_text().splitlines()==["attempt","attempt"]
+    print("Failed launch recovered once via KDE and verified independently on the saved desktop")
+
+
 def session(order, seed=False, mode="normal"):
     """Create a separate compositor and helper. Require a correlated inventory and independent placement evidence."""
     procs = []
     try:
         with LOG.open("w") as out:
-            procs.append(sp.Popen([HELPER], stdout=out, stderr=out))
+            procs.append(sp.Popen([HELPER], stdout=out, stderr=out,env=dict(os.environ,WAYLAND_DISPLAY="wr-test")))
             wait(lambda: SERVICE in bus())
             extra=[]
             if mode=="xcb":
@@ -293,6 +325,9 @@ def session(order, seed=False, mode="normal"):
             assert "kworkspacerecall" in loaded and (not PEER or PEER in loaded), loaded
             print("Private KWin LoadedPlugins confirmed:", "kworkspacerecall", PEER or "")
             env = dict(os.environ, WAYLAND_DISPLAY="wr-test", QT_QPA_PLATFORM="wayland")
+            if mode=="retry":
+                recover_launch(procs, out, env)
+                return
             if mode=="ambiguous":
                 env["AMBIGUOUS"] = "1"
             elif not seed and mode!="state-seed":
@@ -566,6 +601,10 @@ count = int(sys.argv[1])
 assert 1 <= count <= 100
 check_settings()
 labels = list(range(10))
+if os.environ.get("WR_RETRY"):
+    session([0],seed=True,mode="defaults")
+    session([0],mode="retry")
+    sys.exit(0)
 if TILE_TEST:
     session(list(range(8)), seed=True, mode="tiles")
     session(list(range(7)), mode="partial-tiles")

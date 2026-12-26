@@ -62,6 +62,9 @@ int main(int argc, char **argv)
         return checkReview(root) ? 0 : 12;
     auto *save = root->findChild<QCheckBox *>("SaveOnExit");
     auto *restore = root->findChild<QCheckBox *>("Automatic");
+    auto *retry = root->findChild<QCheckBox *>("RetryFailedLaunches");
+    if (!retry || !retry->isChecked() || !retry->isEnabled())
+        return 14;
     auto *delay = root->findChild<QDoubleSpinBox *>();
     auto *tabs = root->findChild<QTabWidget *>();
     auto *enable = root->findChild<QPushButton *>("Enable");
@@ -97,6 +100,7 @@ int main(int argc, char **argv)
         return 13;
     QSettings prefs("KWorkspaceRecall", "Service");
     prefs.setValue("Automatic", false);
+    prefs.setValue("RetryFailedLaunches", false);
     prefs.setValue("SaveOnExit", false);
     prefs.setValue("WaitMs", 1021);
     prefs.setValue("Exclude", QStringList{"org.example.hidden"});
@@ -104,6 +108,8 @@ int main(int argc, char **argv)
     prefs.setValue("Suspended", true);
     prefs.sync();
     panel->load();
+    if (retry->isChecked() || retry->isEnabled())
+        return 15;
     if (save->isChecked() || restore->isChecked() || delay->isEnabled() || delay->value() != 1.021)
         return 8;
     save->click();
@@ -113,6 +119,8 @@ int main(int argc, char **argv)
         prefs.value("WaitMs").toInt() != 1021)
         return 9;
     panel->defaults();
+    if (!retry->isChecked() || !retry->isEnabled())
+        return 16;
     if (!save->isChecked() || !restore->isChecked() || !delay->isEnabled() || delay->value() != 15)
         return 10;
     panel->save();

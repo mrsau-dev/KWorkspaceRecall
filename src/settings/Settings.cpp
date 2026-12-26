@@ -80,6 +80,8 @@ class Settings final : public KCModule
         container->addWidget(banner);
         connect(saveOnExit, &QCheckBox::toggled, this, &Settings::edited);
         connect(automatic, &QCheckBox::toggled, this, &Settings::edited);
+        connect(retry, &QCheckBox::toggled, this, &Settings::edited);
+        connect(automatic, &QCheckBox::toggled, retry, &QWidget::setEnabled);
         connect(automatic, &QCheckBox::toggled, delay, &QWidget::setEnabled);
         connect(delay, &QDoubleSpinBox::valueChanged, this, &Settings::edited);
         connect(excluded, &QLineEdit::textEdited, this, &Settings::edited);
@@ -97,6 +99,8 @@ class Settings final : public KCModule
         QSettings s("KWorkspaceRecall", "Service");
         saveOnExit->setChecked(s.value("SaveOnExit", true).toBool());
         automatic->setChecked(s.value("Automatic", true).toBool());
+        retry->setChecked(s.value("RetryFailedLaunches", true).toBool());
+        retry->setEnabled(automatic->isChecked());
         delay->setValue(s.value("WaitMs", 15000).toInt() / 1000.0);
         delay->setEnabled(automatic->isChecked());
         excluded->setText(s.value("Exclude").toStringList().join(", "));
@@ -112,6 +116,7 @@ class Settings final : public KCModule
         QSettings s("KWorkspaceRecall", "Service");
         s.setValue("SaveOnExit", saveOnExit->isChecked());
         s.setValue("Automatic", automatic->isChecked());
+        s.setValue("RetryFailedLaunches", retry->isChecked());
         s.setValue("WaitMs", qRound(delay->value() * 1000));
         s.setValue("Exclude", excluded->text().split(',', Qt::SkipEmptyParts));
         s.setValue("Hints", hints->text().split(',', Qt::SkipEmptyParts));
@@ -135,6 +140,7 @@ class Settings final : public KCModule
     {
         saveOnExit->setChecked(true);
         automatic->setChecked(true);
+        retry->setChecked(true);
         delay->setValue(15);
         hints->clear();
         edited();
@@ -235,6 +241,11 @@ class Settings final : public KCModule
         wait->addWidget(delay);
         wait->addStretch();
         preferences->addLayout(wait);
+        retry = new QCheckBox(tr("Retry apps that &fail to start at login"));
+        retry->setObjectName("RetryFailedLaunches");
+        retry->setToolTip(
+            tr("Retry a failed launch once if the saved app has not opened. Apps you close stay closed."));
+        preferences->addWidget(retry);
         auto *snapshot = group(layout);
         snapshot->addWidget(label(tr("Saved layout"), true));
         saved = label({});
@@ -397,6 +408,7 @@ class Settings final : public KCModule
             const QSignalBlocker guard(automatic);
             automatic->setChecked(false);
             delay->setEnabled(false);
+            retry->setEnabled(false);
         }
         if (method == "SaveNow")
             message(tr("Layout saved."));
@@ -552,6 +564,7 @@ class Settings final : public KCModule
     QTabWidget *tabs;      ///< Host-owned pages, refreshed on navigation.
     QCheckBox *saveOnExit; ///< Persist the first validated exit inventory.
     QCheckBox *automatic;  ///< Login preference, subject to both runtime gates.
+    QCheckBox *retry;      ///< Allow one launch after evidence of a failed Plasma startup attempt.
     QDoubleSpinBox *delay; ///< Maximum wait displayed in seconds.
     QLineEdit *excluded;   ///< Whole-application exclusions.
     QLineEdit *hints;      ///< Explicit title-fingerprint consent.

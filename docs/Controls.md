@@ -8,6 +8,7 @@ Open **KWorkspaceRecall** from the launcher or System Settings. **Enable for thi
 | --- | --- | --- |
 | Session | Save layout on logout or shutdown | On by default. Save a complete nonempty layout once as Plasma ends the session. Ordinary edits remain in memory |
 | Session | Restore windows at login | On by default. Place windows after Plasma or an application reopens them. Previously disabled settings stay off |
+| Session | Retry apps that fail to start at login | On by default with automatic placement. Retry a confirmed early launch failure once through KDE if the saved app never appeared |
 | Session | Maximum wait | Allow 0.5 to 60 seconds after the first usable client. The default is 15 seconds. Complete matches can proceed after 750 ms of stability |
 | Session | Saved layout | Show the number of eligible saved windows and the local save time |
 | Session | Save now | Immediately replace the login layout with the current complete arrangement. The panel requires a nonempty inventory |
@@ -19,13 +20,13 @@ Open **KWorkspaceRecall** from the launcher or System Settings. **Enable for thi
 | Privacy | Forget layouts | Confirm deletion of all history, rotation of the fingerprint salt and suspension of recording and automatic placement |
 | Privacy | Resume recording | Resume observation after forgetting. Automatic placement stays off until re-enabled |
 
-**Defaults** stages both automatic options, resets the wait and clears title matching permissions. It retains exclusions and never resumes suspended recording. **Apply** the staged changes before leaving. The helper reads `SaveOnExit` and `Automatic` independently. Turning off exit saving keeps the current saved layout available for future logins.
+**Defaults** stages automatic saving, placement and launch retry, resets the wait and clears title matching permissions. It retains exclusions and never resumes suspended recording. **Apply** the staged changes before leaving. The helper reads `SaveOnExit` and `Automatic` independently. Turning off exit saving keeps the current saved layout available for future logins.
 
 If you cancel logout, the previous layout stays available. A forced power-off or a missing KWin session signal can lose changes since the last save. Use **Save now** for an extra manual checkpoint.
 
 A result of **Tiled on another desktop** means KWin has registered the tile. Visit that desktop to apply the visible size, then use **Refresh** to check the result.
 
-**A verified placement means the observed placement agrees with the assigned slot.** Only independent labels or the owner can confirm the identity. A client-constrained result means the compositor or application did not settle at the requested state. A missing count means fewer clients in an application group returned. KWorkspaceRecall never relaunches those applications.
+**A verified placement means the observed placement agrees with the assigned slot.** Only independent labels or the owner can confirm the identity. A client-constrained result means the compositor or application did not settle at the requested state. A missing count means fewer clients in an application group returned. A missing window alone never starts an app. See [failed launches](Architecture.md#decision-7--retry-only-a-confirmed-login-launch-failure).
 
 ## Privacy boundary
 

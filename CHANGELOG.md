@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.0 — First public release
+
+- Reset version numbering for the public repository. Earlier development builds are listed below for migration reference.
+- Retry a confirmed failed desktop application launch once at login. Keep this independent of the normal placement deadline and apply the same rules to all applications.
+- Add a **Retry apps that fail to start at login** switch and a count of requested retries in `kworkspacerecall status`.
+- Add a tagged installer, a build-only check, account deactivation and a guarded Debian uninstaller. Preserve private history and user preferences.
+- Include the GNU GPL version 2 or later and test failure recovery with a disposable desktop entry and a real KWin window.
+
+## Earlier local builds
+
 ## 0.3.0 — Automatic session layouts
 
 - Enable saving on logout or shutdown and restoring on login by default for activated accounts. Preserve explicit choices, including paused recording and per-application privacy rules.
