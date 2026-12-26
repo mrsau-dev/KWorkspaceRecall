@@ -12,10 +12,10 @@ Use the same URL to check the latest stable version without installing it.
 curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/main/install.sh | bash -s -- --check
 ```
 
-To install an exact release, add `--version`. Both `0.0.1` and `v0.0.1` select the same tag. This skips the GitHub tag lookup, which is useful if the public API rate limit is reached. The package's downgrade checks still apply.
+To install an exact release, add `--version`. Both `0.0.2` and `v0.0.2` select the same tag. This skips the GitHub tag lookup, which is useful if the public API rate limit is reached. The package's downgrade checks still apply.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/main/install.sh | bash -s -- --version 0.0.1
+curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/main/install.sh | bash -s -- --version 0.0.2
 ```
 
 ### Use a local build
@@ -37,10 +37,12 @@ Already using the Debian package? Upgrade it normally. If settings report an old
 1. Open **Session**. **Save layout on logout or shutdown** and **Restore windows at login** are checked by default. Use **Apply** after changing them. No test command is required.
 2. Arrange open windows. Start with one per application so each has a unique match. Keep those windows open and save any work inside them.
 3. Log out, restart or shut down normally from Plasma. The helper saves the first complete, nonempty layout when KWin signals session end. Cancelling logout keeps the previous saved layout.
-4. Sign in to Plasma Wayland. Plasma or each application must reopen its own windows. Watch a fast app on a different desktop. It should move as soon as its own matches settle, even if another app takes several seconds. Missing windows or screens may take the full wait, normally 15 seconds.
+4. Sign in to Plasma Wayland. Watch a single-window app saved on another desktop. It can start there immediately when KWin has its destination ready. Missing windows or screens may take the full wait, normally 15 seconds.
 5. Visit each desktop to check tile sizes. Open **Windows** and choose **Refresh** to see the results. Select **Needs review** rows to assign ambiguous windows. Optional title matching has [privacy implications](Controls.md).
 
-KWorkspaceRecall can retry an early failed launch for a saved app. It leaves Plasma's session preferences unchanged. It blocks placement if it detects Remember Window Positions or cannot check its status. Resolve that conflict before relying on automatic placement. The legacy `start-test` command explicitly changes the previous script preference and is unnecessary for normal operation.
+To test app startup, select a saved app in **Apps** and choose **Apply**. If Plasma skips that app, allow about 12 seconds for a launch request. To test history without another logout, use **Save now**, rearrange the same windows, save again and restore the older row in **History**. Check the resulting window positions and confirm the newer row is still available.
+
+KWorkspaceRecall can separately retry an early failed launch for a saved app. It leaves Plasma's session preferences unchanged. It blocks placement if it detects Remember Window Positions or cannot check its status. Resolve that conflict before relying on automatic placement. The legacy `start-test` command explicitly changes the previous script preference and is unnecessary for normal operation.
 
 ## Remove or recover
 

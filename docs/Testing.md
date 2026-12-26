@@ -1,10 +1,26 @@
 # Verification record and release gates
 
+## KWorkspaceRecall 0.0.2
+
+Build the Debian package first. Each command starts a private bus and virtual KWin with a disposable home. The fixtures never start personal applications.
+
+| Command | Checks |
+| --- | --- |
+| `WR_STAGGERED=1 scripts/lab.sh 5` | Check two cross-desktop clients on the first event-loop turn after windowAdded. Check frame edges separately. A closed and reopened client cannot reuse its destination. A manual move of the third client wins. |
+| `WR_PROJECTS=1 scripts/lab.sh 1` | Reorder three same-app clients, change the document part of every title, delay one identity and check the saved bodies for raw labels. |
+| `WR_MISSING=1 scripts/lab.sh 1` | With failure retry off and one approved app, simulate no Plasma launch. Count exactly one real fixture launch through KDE and check the resulting desktop and frame. |
+| `WR_RETRY=1 scripts/lab.sh 1` | Simulate an early failed unit and verify exactly one additional attempt. |
+| `WR_HISTORY=1 scripts/lab.sh 1` | Save two arrangements, inspect redacted previews, restore both ways, reject an unknown ID, cancel logout and enforce an exclusion. |
+
+The private login fixtures use a stand-in systemd service for launch metadata. The service exits before KDE dispatches the request. A bus activation warning in this fixture is expected. The test checks the launch count and resulting windows directly.
+
+The release checks also exercise a five-tab settings panel, ten-window Wayland and XWayland sessions, tile ownership on inactive desktops and unavailable monitors. The callback check measures desktop membership before the next event-loop turn. It cannot establish which physical frame a user saw, how fast a particular app starts or whether it reopens a document. Verify those separately at the next real login.
+
 ## KWorkspaceRecall 0.0.1
 
 The installer suite runs the Bash entry point through standard input with a temporary home, simulated GitHub requests and an inert archive. It checks numeric ordering across pages, preview filtering, version pins, option forwarding, bad inputs, incomplete downloads, version mismatches and cleanup. Run `python3 -I -B tests/test_installer.py` to reproduce it without a network connection. Use `./install.sh --check` for a separate online test of the stable tag.
 
-Run `WR_STAGGERED=1 scripts/lab.sh 5` after building the package. The test saves three independent synthetic apps on different desktops with default preferences. It starts two of them a second apart, keeping the third closed during measurement. KWin timestamps each window's arrival and its change to the correct desktop. A separate script checks all four window edges. The first app must move before the second starts, and each must move within a second. The test also checks that reopening a closed window cannot reuse a claimed slot and that a manual desktop change wins during startup.
+The 0.0.1 staggered test saved three independent synthetic apps on different desktops with default preferences. It started two of them a second apart, keeping the third closed during measurement. KWin timestamped each window's arrival and its change to the correct desktop. A separate script checked all four window edges.
 
 On this virtual KWin desktop the 0.0.0 package took 14,582 ms and 13,444 ms for the first and second apps in one replay. With independent placement, ten observations across five replays ranged from 297 to 315 ms. These intervals begin at KWin's window-added signal and exclude application launch time. A physical login can differ. The first frame can still appear on the current desktop.
 

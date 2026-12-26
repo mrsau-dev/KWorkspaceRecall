@@ -2,7 +2,7 @@
 
 Remember where your windows belong on KDE Plasma Wayland. KWorkspaceRecall saves your layout when you log out, restart or shut down. At the next login it returns reopened windows to their desktops, screens and tiles.
 
-**[v0.0.1](VERSION) · Kubuntu 26.04 · KWin Wayland 6.6.7 · x86-64**
+**[v0.0.2](VERSION) · Kubuntu 26.04 · KWin Wayland 6.6.7 · x86-64**
 
 [Install](#install) · [First use](#first-use) · [Settings](docs/Controls.md) · [Uninstall](#uninstall) · [Test results](docs/Testing.md) · [Changes](CHANGELOG.md)
 
@@ -21,15 +21,22 @@ curl -fsSL https://raw.githubusercontent.com/mrsau-dev/KWorkspaceRecall/main/ins
 
 Run the same command again when you want an update. It also works for reinstalling. If you used a development package numbered 0.2.0, 0.2.1 or 0.3.0, APT labels this release reset a downgrade. Your saved layouts and choices stay in place. Other newer versions are refused.
 
-To **build and test without installing**, append `-s -- --check` after `bash`. To [choose a specific version](docs/UserTest.md#choose-a-version), append `-s -- --version 0.0.1` instead. You can combine both options.
+To **build and test without installing**, append `-s -- --check` after `bash`. To [choose a specific version](docs/UserTest.md#choose-a-version), append `-s -- --version 0.0.2` instead. You can combine both options.
 
 ## First use
 
 1. Open **KWorkspaceRecall** from the application menu. In **Session**, automatic saving and placement are on by default.
-2. Arrange a few windows. Leave them open and log out normally. On your next login, Plasma or each app must reopen its own windows.
-3. Check **Windows** for restoration results. Visit each virtual desktop to see its tiles at their final size. Where two windows are indistinguishable, select the row marked **Needs review** and confirm the correct destination.
+2. Arrange a few windows. In **Apps**, check any apps you want KWorkspaceRecall to start if Plasma skips them. Choose **Apply**. The list starts unchecked.
+3. Save your work, leave the windows open and log out normally. Sign in again.
+4. Check **Windows** for restoration results. Visit each virtual desktop to see its tiles at their final size. Where two windows are indistinguishable, select the row marked **Needs review** and confirm the correct destination.
 
-**When a launch fails**, KWorkspaceRecall can try the installed application once more. It checks for an early failed launch in this login, a saved window, a unique desktop entry and no sign that the app has already opened. It never replays an old command line. An app that Plasma did not try to launch stays closed. Turn this off under **Session → Retry apps that fail to start at login**.
+**When Plasma skips an app**, KWorkspaceRecall checks your approvals about 12 seconds into login. A saved app needs a unique installed graphical launcher and must still be missing. KWorkspaceRecall requests one launch without document arguments. Each app controls which projects, tabs or files it opens.
+
+**When a launch fails**, KWorkspaceRecall can retry a confirmed early failure once. This separate option is on by default under **Session → Retry apps that fail to start at login**.
+
+**For several windows of the same app**, use **Privacy → Use title matching for** to opt in by app ID. Save a new layout after applying this change. A unique project name can help distinguish windows even when a document changes. [Read about fingerprint privacy](docs/Controls.md#privacy-boundary).
+
+**To revisit an earlier layout**, open **History**, select a save and review its apps and desktops. Confirm **Restore selected layout** to move matching open windows, including ones you moved manually. This keeps the latest save and starts no apps. The next normal logout still saves the current arrangement.
 
 **Save now** and **Restore now** are optional. Normal changes stay in memory until the session ends. Cancelling logout preserves the previous layout. An incomplete or empty capture also retains it. Sudden power loss can lose recent changes.
 
@@ -47,7 +54,7 @@ Review the removal plan and confirm. Saved layouts and preferences remain privat
 
 | Symptom | What to check |
 | --- | --- |
-| A window never opens | Check whether Plasma attempted to reopen the app. Only a confirmed early failure is eligible for retry. |
+| A window never opens | Check **Apps**, **Session → Restore windows at login** and **Privacy** exclusions. A missing or ambiguous launcher prevents startup. |
 | The app opens in the wrong place | Open **Windows**, refresh, check for missing displays and review ambiguous matches. |
 | Placement is blocked | Check for another placement script. The installer leaves other providers alone. |
 | Missing `curl` | Install it with `sudo apt install curl`. |
@@ -63,11 +70,11 @@ From a downloaded release, run `./upgrade.sh --check` to build and test without 
 
 1. The user service opens its private SQLite history and protects the last promoted layout.
 2. The plugin enumerates windows on all desktops. It keeps a normal frame for each window through fullscreen changes. It never toggles fullscreen or asks KTileLock to change modes.
-3. The helper evaluates all eligible windows together. It uses application identity, role and optional title fingerprints. Application-only matching requires exactly one saved and one live window in the group.
+3. The helper uses application identity, role, distinct instance names and optional title fingerprints. Application-only matching requires exactly one saved window and no competing live window.
 4. Uncertain pairs stay in place. Moving a window manually vetoes automatic placement. The review control supports an explicit assignment.
-5. The plugin applies one accepted request per handle. KWin registers tiled windows with their destination desktops. The helper checks the visible edges after each desktop becomes active. A verified placement does not prove that a real document was identified correctly.
+5. The plugin makes one automatic attempt per window. KWin registers tiles on the destination desktop. The helper checks the visible edges after each desktop becomes active. Check the document yourself if several windows look alike.
 
-Each application can move as soon as its own windows and destinations are ready. A single matching window needs 150 ms of stable identity and a fresh KWin check. Multiple windows of one app need unique matches that stay stable for 750 ms. A brief appearance on the current desktop is possible while KWin identifies the window.
+For an unambiguous single window going to another desktop, KWin can apply a preapproved destination as the window arrives. Windows that appear before the helper is ready, need title matching or depend on a late monitor use the usual checks. These clients can briefly appear on the current desktop. The normal early checks require 150 ms of stability for one window or 750 ms for a complete group.
 
 The **maximum startup wait** defaults to 15 seconds, adjustable from 0.5 to 60 seconds. Leave it long enough for slow apps and monitors to appear. Ready apps can move during that time. Title matching remains off by default. Multiple otherwise identical windows can remain ambiguous.
 
@@ -86,7 +93,7 @@ The **maximum startup wait** defaults to 15 seconds, adjustable from 0.5 to 60 s
 | What can I configure? | [Settings, privacy and recovery](docs/Controls.md) |
 | Which tests were run? | [Results and manual checks](docs/Testing.md) |
 
-Known limits include real Plasma shutdown timing, physical display changes, KTileLock confined fullscreen, and real login performance. KWorkspaceRecall does not restore process memory, unsaved buffers, tabs or terminal commands.
+Known limits include real Plasma shutdown timing, physical display changes, KTileLock confined fullscreen, and real login performance. KWorkspaceRecall does not restore process memory, unsaved buffers, tabs or terminal commands. See the [deferred ideas](TODO.md).
 
 ## License
 

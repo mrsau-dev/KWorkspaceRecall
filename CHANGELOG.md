@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.2 — Placement, identification, app startup and layout history
+
+- Place eligible single-window apps on their saved desktops during KWin's window-added callback. Keep the normal checks for uncertain matches.
+- Distinguish application instances and, with title matching enabled, use unique title components across changing documents. Earlier layouts remain readable.
+- Choose saved apps in **Apps** to start once when Plasma skips them. No apps are approved by default. The retry setting for failed launches remains independent.
+- Browse up to twenty recent saves in **History**. Restore a selected arrangement to matching open windows without overwriting the latest save.
+
 ## 0.0.1 — Faster placement at login
 
 - Install or update from one permanent URL. Select the highest stable version tag automatically, or use `--version` to choose a specific release. Keep `--check` for a test build without installation.

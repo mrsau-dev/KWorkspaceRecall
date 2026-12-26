@@ -4,7 +4,7 @@
 
 The verified toolchain used Kubuntu 26.04 x86-64, kwin-wayland and plasma-workspace 4:6.6.7-0ubuntu0.1, Qt 6.10.2, KDE Frameworks 6.24, GCC 15.2, CMake 4.2.3 and Doxygen 1.15. Private KWin interfaces can change between patch releases. The build checks the installed SDK version macro and the source tree version. The module embeds KWin's factory IID. The lab and stage scripts check the installed kwin-wayland package. A different version requires a fresh adapter review and rebuild.
 
-Typical Ubuntu build packages include build-essential, cmake, doxygen, graphviz, kwin-dev, qt6-base-dev, qt6-base-dev-tools, libqt6sql6-sqlite and libkf6kcmutils-dev. Use an external matching source tree for src/tiles. A configured Ubuntu source repository can supply the source with `apt-get source kwin=4:6.6.7-0ubuntu0.1` from a separate development directory. No administrator access is required for the build. When using extracted development headers, ensure the running system has the corresponding shared libraries and SQL driver.
+Typical Ubuntu build packages include build-essential, cmake, doxygen, graphviz, kwin-dev, qt6-base-dev, qt6-base-dev-tools, qt6-declarative-dev, libqt6sql6-sqlite and libkf6kcmutils-dev. Use an external matching source tree for src/tiles and src/scripting. A configured Ubuntu source repository can supply the source with `apt-get source kwin=4:6.6.7-0ubuntu0.1` from a separate development directory. No administrator access is required for the build. When using extracted development headers, ensure the running system has the corresponding shared libraries and SQL driver.
 
 From the repository root run
 

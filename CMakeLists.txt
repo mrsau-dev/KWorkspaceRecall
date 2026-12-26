@@ -112,6 +112,6 @@ install(FILES scripts/manage-install.py scripts/login_failures.py packaging/kwor
 install(PROGRAMS scripts/kworkspacerecall DESTINATION bin)
 install(FILES packaging/kworkspacerecall.service DESTINATION lib/systemd/user)
 install(FILES packaging/org.kde.KWorkspaceRecall.desktop DESTINATION share/applications)
-install(FILES VERSION README.md CHANGELOG.md LICENSE DESTINATION share/doc/kworkspacerecall)
+install(FILES VERSION README.md CHANGELOG.md TODO.md LICENSE DESTINATION share/doc/kworkspacerecall)
 install(FILES LICENSE DESTINATION share/doc/kworkspacerecall RENAME copyright)
 install(DIRECTORY docs/ DESTINATION share/doc/kworkspacerecall)
