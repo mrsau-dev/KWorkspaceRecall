@@ -274,7 +274,7 @@ def tile_cycle(seed, launched):
 
 
 def recover_launch(procs, out, env):
-    """Fail a synthetic app once and require one real relaunch and correct late placement on the private bus.
+    """Simulate a skipped or failed app and require one real launch and correct placement on the private bus.
 
     Own all subprocesses in the lab. The desktop entry deliberately differs from the window class.
     Any extra launch, unmatched geometry or timeout fails the run. No real application is launched.
@@ -294,15 +294,19 @@ exec "%s" 0
         f"Exec={launcher}\n")
     sp.run(["kbuildsycoca6","--noincremental"],env=env,stdout=out,stderr=out,timeout=8,check=True)
     stamp=time.monotonic_ns()//1000
-    assert sp.run([launcher],env=env,timeout=2).returncode==16
+    skipped = bool(os.getenv("WR_MISSING"))
+    if skipped:
+        (HOME/"failed").touch()
+    else:
+        assert sp.run([launcher],env=env,timeout=2).returncode==16
     procs.append(sp.Popen([sys.executable,"tests/failure_bus.py",str(stamp)], stdout=out,stderr=out))
     wait(lambda: (HOME/"test-bus-ready").exists())
     wait(lambda: status()["retryCount"]==1, 19)
     wait(lambda: any(row["reason"]=="placement verified" for row in status()["windows"].values()),8)
     script("recovered","const SEED=false;"+ORACLE)
     wait(lambda:"ORACLE 0 PASS" in LOG.read_text())
-    assert (HOME/"attempts").read_text().splitlines()==["attempt","attempt"]
-    print("Failed launch recovered once via KDE and verified independently on the saved desktop")
+    assert (HOME/"attempts").read_text().splitlines()==["attempt"] * (1 if skipped else 2)
+    print("Skipped app opened once" if skipped else "Failed launch retried once", "and verified on the saved desktop")
 
 
 def staggered(procs, out, env, seed):
@@ -695,8 +699,11 @@ if os.environ.get("WR_STAGGERED"):
     for _ in range(count):
         session([], mode="staggered")
     sys.exit(0)
-if os.environ.get("WR_RETRY"):
+if os.environ.get("WR_RETRY") or os.environ.get("WR_MISSING"):
     session([0],seed=True,mode="defaults")
+    if os.environ.get("WR_MISSING"):
+        with (CONFIG / "KWorkspaceRecall/Service.conf").open("a") as config:
+            config.write("\n[General]\nRetryFailedLaunches=false\nLaunchApps=org.example.restorefixture\n")
     session([0],mode="retry")
     sys.exit(0)
 if TILE_TEST:

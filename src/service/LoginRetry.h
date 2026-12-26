@@ -15,8 +15,9 @@ class LoginRetry final : public QObject
   public:
     /// Create idle timers and a read-only child probe. No processes or files are opened until begin().
     LoginRetry();
-    /// Arm a single scan for a new bridge if enabled. Discard prior results, timers and observed identities.
-    void begin(bool enabled);
+    /// Reset this generation. Arm one scan for failed launches and/or explicitly approved saved apps.
+    /// Empty permissions leave the timer idle. Does not start an application or query the system.
+    void begin(bool retryFailures, const QJsonArray &approved);
     /// Cancel outstanding work and discard old evidence. Do not stop any application already launched.
     void cancel();
     /// Remember every app seen in this session. Unknown placeholders prevent unsafe duplicate launches.
@@ -49,14 +50,16 @@ class LoginRetry final : public QObject
     void scan();
     /// Consume a successful child result only while the time limit is active. Malformed JSON is ignored.
     void collected(int code, QProcess::ExitStatus status);
-    QTimer wait;            ///< Allow the old instance to finish exiting before retrying.
-    QTimer timeout;         ///< Bound both systemd inspection and the wait for a fresh KWin inventory.
-    QTimer placement;       ///< Newly launched applications have their own bounded placement window.
-    QTimer stable;          ///< Coalesce a fresh group of late matches before moving any of them.
-    QProcess probe;         ///< Isolated, read-only systemd query, never a child application.
-    QJsonArray candidates;  ///< Validated launcher metadata, consumed once.
-    QSet<QString> observed; ///< Includes applications that opened and were then closed manually.
-    QSet<QString> launched; ///< Only these applications can be placed beyond the normal deadline.
+    QTimer wait;               ///< Allow the old instance to finish exiting before retrying.
+    QTimer timeout;            ///< Bound both systemd inspection and the wait for a fresh KWin inventory.
+    QTimer placement;          ///< Newly launched applications have their own bounded placement window.
+    QTimer stable;             ///< Coalesce a fresh group of late matches before moving any of them.
+    QProcess probe;            ///< Isolated, read-only systemd query, never a child application.
+    bool retryEnabled = false; ///< Independent permission to recover confirmed Plasma startup failures.
+    QJsonArray permitted;      ///< Saved applications explicitly authorized for a missing launch.
+    QJsonArray candidates;     ///< Validated launcher metadata, consumed once.
+    QSet<QString> observed;    ///< Includes applications that opened and were then closed manually.
+    QSet<QString> launched;    ///< Only these applications can be placed beyond the normal deadline.
     QMap<QString, QString> lastPairs; ///< Previous late window identities for the stability check.
 };
 } // namespace Restore

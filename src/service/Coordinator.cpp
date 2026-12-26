@@ -104,6 +104,7 @@ class Coordinator final : public QObject, protected QDBusContext
         delay = std::clamp(settings.value("WaitMs", 15000).toInt(), 500, 60000);
         automatic = settings.value("Automatic", true).toBool() && armed;
         retryEnabled = settings.value("RetryFailedLaunches", true).toBool();
+        launchApps = apps(settings.value("LaunchApps").toStringList());
         saveOnExit = settings.value("SaveOnExit", true).toBool();
         suspended = settings.value("Suspended", false).toBool();
         policy["suspended"] = suspended;
@@ -280,8 +281,14 @@ class Coordinator final : public QObject, protected QDBusContext
                 // Restarting the helper after a save in this same KWin session is not a login.
                 // Only a new bridge may automatically replay that layout. Manual restore remains available.
                 started = source.generation == gen;
-                retry.begin(automatic && retryEnabled && !suspended && !started && source.id &&
-                            envelope.value("armed").toBool());
+                const bool login =
+                    automatic && !suspended && !started && source.id && envelope.value("armed").toBool();
+                QJsonArray approved;
+                for (const auto &slot : source.layout.windows)
+                    if (login && launchApps.contains(slot.app) && !approved.contains(slot.app) &&
+                        !policy.value("exclude").toArray().contains(slot.app))
+                        approved.append(slot.app);
+                retry.begin(login && retryEnabled, approved);
                 last = source.id;
                 lastTime = source.timestamp;
                 exitRevision = 0;
@@ -520,7 +527,7 @@ class Coordinator final : public QObject, protected QDBusContext
             retry.pending() || !late.isEmpty())
             conflict = conflictDetected();
         if (retry.pending()) {
-            if (automatic && retryEnabled && !conflict && !fault && !incomplete)
+            if (automatic && !conflict && !fault && !incomplete)
                 retry.launch(eligible, policy.value("exclude").toArray());
             else
                 retry.cancel();
@@ -595,6 +602,7 @@ class Coordinator final : public QObject, protected QDBusContext
     }
     History history;                ///< Helper-thread SQLite owner.
     LoginRetry retry;               ///< Independent, single-use failed-launch recovery.
+    QJsonArray launchApps;          ///< Explicit per-app consent. Empty by default, independent of retry.
     bool retryEnabled = true;       ///< User preference, also requires automatic placement and both gates.
     Revision source;                ///< Immutable login source until explicit manual replacement.
     Layout live;                    ///< Most recent complete enumeration.

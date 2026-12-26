@@ -11,7 +11,7 @@ import sys
 import time
 
 import dbus
-from gi.repository import GioUnix
+from gi.repository import Gio, GioUnix
 
 SYSTEMD = "org.freedesktop.systemd1"
 UNIT = SYSTEMD + ".Unit"
@@ -55,7 +55,41 @@ def eligible(unit, service, start, now):
             and launched <= ended <= now and ended - launched <= 6 * SECOND)
 
 
-def probe(bus):
+def names(item):
+    """Return comparable, nonempty launcher and window-class IDs from validated metadata. No I/O."""
+    return {value.strip().casefold() for value in (item["id"], item["class"]) if value.strip()}
+
+
+def missing_apps(approved, attempted):
+    """Resolve explicit IDs against installed GUI entries. Skip absent, ambiguous or attempted apps.
+
+    Read only XDG metadata in the isolated probe. Return one candidate per launcher even when two
+    names alias it. The coordinator rechecks live windows, consent and exclusions before starting it.
+    """
+    if not approved:
+        return []
+    wanted = set(approved)
+    matches = {app: {} for app in wanted}
+    for info in Gio.AppInfo.get_all():
+        if not isinstance(info, GioUnix.DesktopAppInfo) or not info.get_filename():
+            continue
+        entry = {"id": Path(info.get_filename()).stem, "class": info.get_startup_wm_class() or ""}
+        if not wanted.intersection(names(entry)):
+            continue
+        item = desktop(info.get_filename())
+        if item:
+            for app in wanted.intersection(names(item)):
+                matches[app][item["id"]] = item
+    found = {}
+    for candidates in matches.values():
+        if len(candidates) == 1:
+            item = next(iter(candidates.values()))
+            if names(item).isdisjoint(attempted):
+                found[item["id"]] = dict(item, kind="missing")
+    return list(found.values())
+
+
+def probe(bus, approved=(), retry=True):
     """Read the current restore interval and failed GUI units. Return at most 32 candidates or fail closed.
 
     The single-threaded child has a second, independent timeout in the coordinator. Ignore units
@@ -67,19 +101,31 @@ def probe(bus):
     for name in ("kworkspacerecall.service", "plasma-restoresession.service"):
         props = property_reader(bus, manager.GetUnit(name, timeout=1))
         times.append(int(props.Get(SERVICE, "ExecMainStartTimestampMonotonic", timeout=1)))
+    if approved and props.Get(UNIT, "ActiveState", timeout=1) not in ("inactive", "active"):
+        approved = ()
     helper, start = times
     now = time.monotonic_ns() // 1000
     if not 0 < helper <= start <= now or now - start > 25 * SECOND:
         return []
-    launches = manager.ListUnitsByPatterns([], ["app-*.service"], signature="asas", timeout=1)
+    launches = manager.ListUnitsByPatterns([], ["app-*.service", "app-*.scope"], signature="asas", timeout=1)
     recent = {}
+    attempted = set()
     for name, _, _, state, _, _, path, *_ in launches:
-        if not re.fullmatch(r"app-.+@[0-9a-f]{32}\.service", name):
-            continue
+        # Active scopes may have no desktop SourcePath. Include their systemd-escaped app names.
+        if approved:
+            unit_id = re.sub(r"(@[a-f0-9]+|-[0-9]+)?\.(service|scope)$", "", str(name)[4:])
+            unit_id = re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), unit_id)
+            attempted.update((unit_id.casefold(), unit_id.partition("-")[2].casefold()))
         try:
             props = property_reader(bus, path)
             source = str(props.Get(UNIT, "SourcePath", timeout=1))
             if not source.endswith(".desktop"):
+                continue
+            if approved:
+                attempted.add(Path(source).stem.casefold())
+                if item := desktop(source):
+                    attempted.update(names(item))
+            if not retry or not re.fullmatch(r"app-.+@[0-9a-f]{32}\.service", name):
                 continue
             timestamp = int(props.Get(SERVICE, "ExecMainStartTimestampMonotonic", timeout=1))
             if timestamp < start:
@@ -91,16 +137,22 @@ def probe(bus):
                                                     props.GetAll(SERVICE, timeout=1), start, now)
             recent[source] = timestamp, failed
         except dbus.DBusException:
+            # A disappearing unit is not evidence that Plasma skipped an application.
+            approved = ()
             continue
-    found = []
+    found = missing_apps(approved, attempted)
     for source, (_, failed) in recent.items():
         if failed and (item := desktop(source)):
-            found.append(item)
+            found.append(dict(item, kind="failed"))
     return found if len(found) <= 32 else []
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps({"candidates": probe(dbus.SessionBus())}))
+        request = json.load(sys.stdin)
+        approved = request.get("approved", [])
+        if not isinstance(approved, list) or len(approved) > 256 or not all(isinstance(a, str) for a in approved):
+            sys.exit(1)
+        print(json.dumps({"candidates": probe(dbus.SessionBus(), approved, request.get("retry") is True)}))
     except (dbus.DBusException, OSError, ValueError):
         sys.exit(1)

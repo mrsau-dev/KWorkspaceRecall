@@ -7,6 +7,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QListWidget>
 #include <QPluginLoader>
 #include <QPushButton>
 #include <QScrollArea>
@@ -69,7 +70,7 @@ int main(int argc, char **argv)
     auto *tabs = root->findChild<QTabWidget *>();
     auto *enable = root->findChild<QPushButton *>("Enable");
     if (!save || !save->isChecked() || !restore || !restore->isChecked() || !delay || delay->value() != 15 ||
-        !tabs || tabs->count() != 3 || !enable || enable->isHidden())
+        !tabs || tabs->count() != 4 || !enable || enable->isHidden())
         return 4;
     for (const auto &name : {"SaveNow", "RestoreNow", "Assign", "Pause", "Forget"}) {
         auto *button = root->findChild<QPushButton *>(name);
@@ -105,9 +106,13 @@ int main(int argc, char **argv)
     prefs.setValue("WaitMs", 1021);
     prefs.setValue("Exclude", QStringList{"org.example.hidden"});
     prefs.setValue("Hints", QStringList{"org.example.match"});
+    prefs.setValue("LaunchApps", QStringList{"org.example.approved"});
     prefs.setValue("Suspended", true);
     prefs.sync();
     panel->load();
+    auto *apps = root->findChild<QListWidget *>("LaunchApps");
+    if (!apps || apps->isEnabled() || apps->count() != 1 || apps->item(0)->checkState() != Qt::Checked)
+        return 17;
     if (retry->isChecked() || retry->isEnabled())
         return 15;
     if (save->isChecked() || restore->isChecked() || delay->isEnabled() || delay->value() != 1.021)
@@ -119,6 +124,8 @@ int main(int argc, char **argv)
         prefs.value("WaitMs").toInt() != 1021)
         return 9;
     panel->defaults();
+    if (!apps->isEnabled() || apps->count() != 0)
+        return 18;
     if (!retry->isChecked() || !retry->isEnabled())
         return 16;
     if (!save->isChecked() || !restore->isChecked() || !delay->isEnabled() || delay->value() != 15)
@@ -128,6 +135,7 @@ int main(int argc, char **argv)
     return prefs.value("Automatic").toBool() && prefs.value("SaveOnExit").toBool() &&
                    prefs.value("WaitMs").toInt() == 15000 && prefs.value("Suspended").toBool() &&
                    prefs.value("Hints").toStringList().isEmpty() &&
+                   prefs.value("LaunchApps").toStringList().isEmpty() &&
                    prefs.value("Exclude").toStringList() == QStringList{"org.example.hidden"}
                ? 0
                : 11;

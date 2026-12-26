@@ -34,6 +34,9 @@ class Manager(dbus.service.Object):
     @dbus.service.method(SERVICE+".Manager", in_signature="asas", out_signature="a(ssssssouso)")
     def ListUnitsByPatterns(self, states, names):
         """Return the failed launch record for the private scanner. No process is created."""
+        if os.getenv("WR_MISSING"):
+            GLib.idle_add(loop.quit)
+            return []
         return [(NAME,"synthetic","loaded","failed","failed","",ROOT+"/test",0,"","/")]
 
 
@@ -45,6 +48,8 @@ class Unit(dbus.service.Object):
         """Return one synthetic unit property or raise on an unrecognized key."""
         if key=="SourcePath":
             return str(HOME/".local/share/applications/synthetic.desktop")
+        if key=="ActiveState":
+            return "inactive"
         assert key=="ExecMainStartTimestampMonotonic"
         return dbus.UInt64(started)
 

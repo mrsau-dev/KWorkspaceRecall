@@ -1,5 +1,5 @@
 /** @file LoginRetry.cpp
- * @brief Limit recovery to current-session failures with an installed graphical desktop entry.
+ * @brief Launch a missing approved app or retry a proven login failure through installed GUI entries.
  */
 #include "LoginRetry.h"
 #include "ipc/Protocol.h"
@@ -19,13 +19,15 @@ LoginRetry::LoginRetry()
     connect(&stable, &QTimer::timeout, this, &LoginRetry::refresh);
 }
 
-void LoginRetry::begin(bool enabled)
+void LoginRetry::begin(bool retryFailures, const QJsonArray &approved)
 {
     cancel();
     observed.clear();
     launched.clear();
     // Login can overlap the previous application's shutdown by several seconds.
-    if (enabled)
+    retryEnabled = retryFailures;
+    permitted = approved;
+    if (retryEnabled || !permitted.isEmpty())
         wait.start(12000);
 }
 
@@ -60,6 +62,9 @@ void LoginRetry::scan()
 {
     timeout.start(4000);
     probe.start("/usr/bin/python3", {"-I", "/usr/libexec/kworkspacerecall/login_failures.py"});
+    // Avoid putting the user's application list in the child process command line.
+    probe.write(wire({{"approved", permitted}, {"retry", retryEnabled}}));
+    probe.closeWriteChannel();
 }
 
 void LoginRetry::collected(int code, QProcess::ExitStatus status)
@@ -100,8 +105,12 @@ void LoginRetry::launch(const Layout &eligible, const QJsonArray &exclusions)
         for (const auto &slot : eligible.windows)
             if (names.contains(slot.app))
                 matches.insert(slot.app);
-        if (matches.size() == 1)
-            options[*matches.cbegin()].insert(id);
+        if (matches.size() != 1)
+            continue;
+        const auto app = *matches.cbegin();
+        const auto kind = record.value("kind").toString();
+        if ((kind == "missing" && permitted.contains(app)) || (kind == "failed" && retryEnabled))
+            options[app].insert(id);
     }
     candidates = {};
     for (auto [app, ids] : options.asKeyValueRange()) {

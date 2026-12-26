@@ -73,6 +73,27 @@ class FailureTest(unittest.TestCase):
             props.Get.side_effect=[self.start,self.start,"/file.desktop",5_000_000,"/file.desktop",2_000_000]
             self.assertEqual(retry.probe(bus),[])
 
+    def test_missing(self):
+        """Approve an installed launcher only once. Skip attempted, unapproved and ambiguous IDs."""
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_DATA_HOME=temp):
+            apps = Path(temp)/"applications"
+            apps.mkdir()
+            info = []
+            for name in ("first", "second"):
+                path = apps/("org.example."+name+".desktop")
+                path.write_text("[Desktop Entry]\nName=Test\nType=Application\nExec=/bin/true\n"
+                                "StartupWMClass=org.example.Shared\n")
+                info.append(retry.GioUnix.DesktopAppInfo.new_from_filename(str(path)))
+            # GLib caches XDG_DATA_HOME across tests. Supply this case's filename index explicitly.
+            index = {Path(entry.get_filename()).name: entry for entry in info}
+            with patch.object(retry.Gio.AppInfo, "get_all", return_value=info), \
+                 patch.object(retry.GioUnix.DesktopAppInfo, "new", side_effect=index.get):
+                self.assertFalse(retry.missing_apps([], set()))
+                self.assertFalse(retry.missing_apps(["org.example.shared"], set()))
+                self.assertFalse(retry.missing_apps(["org.example.first"], {"org.example.shared"}))
+                self.assertEqual(retry.missing_apps(["org.example.first"], set()), [
+                    {"id":"org.example.first", "class":"org.example.Shared", "kind":"missing"}])
+
 
 if __name__=="__main__":
     unittest.main()

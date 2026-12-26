@@ -18,6 +18,7 @@
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
@@ -74,6 +75,7 @@ class Settings final : public KCModule
         container->addWidget(tabs, 1);
         sessionPage();
         windowsPage();
+        appsPage();
         privacyPage();
         banner = label({});
         banner->hide();
@@ -82,6 +84,8 @@ class Settings final : public KCModule
         connect(automatic, &QCheckBox::toggled, this, &Settings::edited);
         connect(retry, &QCheckBox::toggled, this, &Settings::edited);
         connect(automatic, &QCheckBox::toggled, retry, &QWidget::setEnabled);
+        connect(automatic, &QCheckBox::toggled, launchApps, &QWidget::setEnabled);
+        connect(launchApps, &QListWidget::itemChanged, this, &Settings::edited);
         connect(automatic, &QCheckBox::toggled, delay, &QWidget::setEnabled);
         connect(delay, &QDoubleSpinBox::valueChanged, this, &Settings::edited);
         connect(excluded, &QLineEdit::textEdited, this, &Settings::edited);
@@ -101,6 +105,8 @@ class Settings final : public KCModule
         automatic->setChecked(s.value("Automatic", true).toBool());
         retry->setChecked(s.value("RetryFailedLaunches", true).toBool());
         retry->setEnabled(automatic->isChecked());
+        launchApps->setEnabled(automatic->isChecked());
+        populateApps(s.value("LaunchApps").toStringList());
         delay->setValue(s.value("WaitMs", 15000).toInt() / 1000.0);
         delay->setEnabled(automatic->isChecked());
         excluded->setText(s.value("Exclude").toStringList().join(", "));
@@ -117,6 +123,7 @@ class Settings final : public KCModule
         s.setValue("SaveOnExit", saveOnExit->isChecked());
         s.setValue("Automatic", automatic->isChecked());
         s.setValue("RetryFailedLaunches", retry->isChecked());
+        s.setValue("LaunchApps", approvals());
         s.setValue("WaitMs", qRound(delay->value() * 1000));
         s.setValue("Exclude", excluded->text().split(',', Qt::SkipEmptyParts));
         s.setValue("Hints", hints->text().split(',', Qt::SkipEmptyParts));
@@ -143,6 +150,7 @@ class Settings final : public KCModule
         retry->setChecked(true);
         delay->setValue(15);
         hints->clear();
+        populateApps({});
         edited();
     }
 
@@ -300,6 +308,53 @@ class Settings final : public KCModule
         layout->addLayout(choice);
     }
 
+    /// Build a checkable list of saved and open applications. The empty list permits no new launches.
+    void appsPage()
+    {
+        auto *layout = page(tr("&Apps"));
+        layout->addWidget(label(tr("Open missing apps at login"), true));
+        layout->addWidget(label(tr("Choose which apps to start if Plasma skips them. Only apps in the saved "
+                                   "layout with a matching installed launcher can start. Each opens once, "
+                                   "without document arguments. Exclusions take priority.")));
+        launchApps = new QListWidget;
+        launchApps->setObjectName("LaunchApps");
+        launchApps->setAccessibleName(tr("Apps allowed to start at login"));
+        launchApps->setAlternatingRowColors(true);
+        launchApps->setMinimumHeight(120);
+        layout->addWidget(launchApps, 1);
+        layout->addWidget(label(tr("Requires Restore windows at login in Session. Retrying a failed Plasma "
+                                   "launch is a separate setting.")));
+    }
+
+    /// Read checked IDs, including approved apps that are currently closed. Empty means no consent.
+    QStringList approvals() const
+    {
+        QStringList ids;
+        for (int i = 0; i < launchApps->count(); ++i)
+            if (launchApps->item(i)->checkState() == Qt::Checked)
+                ids.append(launchApps->item(i)->text());
+        return ids;
+    }
+
+    /// Merge the given consent list with visible app IDs without triggering edits. Retain staged
+    /// choices across helper outages. A missing inventory contributes no applications.
+    void populateApps(const QStringList &approved)
+    {
+        const QSignalBlocker guard(launchApps);
+        auto ids = approved;
+        for (const auto &rows : {windows, targets})
+            for (const auto &row : rows)
+                ids.append(row.toObject().value("app").toString());
+        ids.removeAll(QString());
+        ids.removeDuplicates();
+        ids.sort();
+        launchApps->clear();
+        for (const auto &id : ids) {
+            auto *item = new QListWidgetItem(id, launchApps);
+            item->setCheckState(approved.contains(id) ? Qt::Checked : Qt::Unchecked);
+        }
+    }
+
     /// Build per-application controls and separate destructive actions. Does not collect or change user data.
     void privacyPage()
     {
@@ -409,6 +464,7 @@ class Settings final : public KCModule
             automatic->setChecked(false);
             delay->setEnabled(false);
             retry->setEnabled(false);
+            launchApps->setEnabled(false);
         }
         if (method == "SaveNow")
             message(tr("Layout saved."));
@@ -525,6 +581,7 @@ class Settings final : public KCModule
                                "/.config/systemd/user/plasma-kwin_wayland.service.d/kworkspacerecall.conf"));
         windows = state.value("windows").toObject();
         targets = state.value("targets").toObject();
+        populateApps(approvals());
         desktops = state.value("names").toObject();
         canMove = online && state.value("armed").toBool() && !state.value("error").toBool();
         restore->setEnabled(canMove && !targets.empty() && !windows.empty());
@@ -561,33 +618,34 @@ class Settings final : public KCModule
         destinations();
     }
 
-    QTabWidget *tabs;      ///< Host-owned pages, refreshed on navigation.
-    QCheckBox *saveOnExit; ///< Persist the first validated exit inventory.
-    QCheckBox *automatic;  ///< Login preference, subject to both runtime gates.
-    QCheckBox *retry;      ///< Allow one launch after evidence of a failed Plasma startup attempt.
-    QDoubleSpinBox *delay; ///< Maximum wait displayed in seconds.
-    QLineEdit *excluded;   ///< Whole-application exclusions.
-    QLineEdit *hints;      ///< Explicit title-fingerprint consent.
-    QTreeWidget *report;   ///< Sortable current inventory.
-    QComboBox *target;     ///< Compatible unclaimed saved slots.
-    QPushButton *enable;   ///< Fresh account activation, never implicit.
-    QPushButton *saveNow;  ///< Explicit complete save.
-    QPushButton *assign;   ///< Confirmed manual assignment.
-    QPushButton *restore;  ///< One-time bounded request.
-    QPushButton *pause;    ///< Immediately stop automatic placement.
-    QPushButton *forget;   ///< Confirm before clearing local history.
-    QPushButton *resume;   ///< Only available when recording was suspended.
-    QLabel *mode;          ///< Live helper status separate from staged edits.
-    QLabel *saved;         ///< Local timestamp of the source layout.
-    QLabel *counts;        ///< Open, missing and excluded counts.
-    QLabel *detail;        ///< Selected window's geometry.
-    QLabel *banner;        ///< Feedback from the last explicit action.
-    QTimer recheck;        ///< Bounded follow-up after an asynchronous refresh.
-    QJsonObject desktops;  ///< Human-readable desktop names.
-    QJsonObject windows;   ///< Redacted live rows.
-    QJsonObject targets;   ///< Saved slots available to the current policy.
-    QString selected;      ///< Ephemeral handle of the selected row.
-    bool canMove = false;  ///< Both configuration and runtime checks are required.
+    QTabWidget *tabs;        ///< Host-owned pages, refreshed on navigation.
+    QCheckBox *saveOnExit;   ///< Persist the first validated exit inventory.
+    QCheckBox *automatic;    ///< Login preference, subject to both runtime gates.
+    QCheckBox *retry;        ///< Allow one launch after evidence of a failed Plasma startup attempt.
+    QListWidget *launchApps; ///< Staged login permissions, persisted only on Apply.
+    QDoubleSpinBox *delay;   ///< Maximum wait displayed in seconds.
+    QLineEdit *excluded;     ///< Whole-application exclusions.
+    QLineEdit *hints;        ///< Explicit title-fingerprint consent.
+    QTreeWidget *report;     ///< Sortable current inventory.
+    QComboBox *target;       ///< Compatible unclaimed saved slots.
+    QPushButton *enable;     ///< Fresh account activation, never implicit.
+    QPushButton *saveNow;    ///< Explicit complete save.
+    QPushButton *assign;     ///< Confirmed manual assignment.
+    QPushButton *restore;    ///< One-time bounded request.
+    QPushButton *pause;      ///< Immediately stop automatic placement.
+    QPushButton *forget;     ///< Confirm before clearing local history.
+    QPushButton *resume;     ///< Only available when recording was suspended.
+    QLabel *mode;            ///< Live helper status separate from staged edits.
+    QLabel *saved;           ///< Local timestamp of the source layout.
+    QLabel *counts;          ///< Open, missing and excluded counts.
+    QLabel *detail;          ///< Selected window's geometry.
+    QLabel *banner;          ///< Feedback from the last explicit action.
+    QTimer recheck;          ///< Bounded follow-up after an asynchronous refresh.
+    QJsonObject desktops;    ///< Human-readable desktop names.
+    QJsonObject windows;     ///< Redacted live rows.
+    QJsonObject targets;     ///< Saved slots available to the current policy.
+    QString selected;        ///< Ephemeral handle of the selected row.
+    bool canMove = false;    ///< Both configuration and runtime checks are required.
 };
 K_PLUGIN_CLASS_WITH_JSON(Settings, "Settings.json")
 #include "Settings.moc"
