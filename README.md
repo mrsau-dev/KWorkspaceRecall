@@ -1,6 +1,6 @@
 # KWorkspaceRecall
 
-**0.2.0 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
+**0.2.1 · Development build for Kubuntu 26.04 and KWin Wayland 6.6.7**
 
 Restore the desktop, output, frame, tile and state of windows that KDE or an application reopens. Every eligible normal application window goes through the same policy. KDE remains responsible for launching applications.
 
@@ -24,11 +24,11 @@ The build runs CTest and Doxygen. Open [generated API reference](builddir/docs/h
 
 1. The user service opens its private SQLite history and protects the last promoted layout.
 2. The plugin enumerates windows on all desktops. It keeps a normal frame for each window through fullscreen changes. It never toggles fullscreen or asks KTileLock to change modes.
-3. After an observation period, the helper evaluates all eligible windows together. It uses application identity, role and optional title fingerprints. Application-only matching requires exactly one saved and one live window in the group.
+3. The helper evaluates all eligible windows together. It uses application identity, role and optional title fingerprints. Application-only matching requires exactly one saved and one live window in the group.
 4. Uncertain pairs stay in place. Moving a window manually vetoes automatic placement. The review control supports an explicit assignment.
-5. The plugin applies one accepted request per handle. The helper compares the observed desktop, output, state, tile and frame against the expected result. A verified placement does not prove that a real document was identified correctly.
+5. The plugin applies one accepted request per handle. KWin registers tiled windows with their destination desktops. The helper checks the visible edges after each desktop becomes active. A verified placement does not prove that a real document was identified correctly.
 
-The default observation period is **15 seconds**, adjustable from 500 ms to 60 seconds. The lab uses 900 ms. Automatic placement and title matching default to off. Different applications may expose different identity evidence. Multiple otherwise identical windows can remain ambiguous.
+The default **maximum startup wait is 15 seconds**, adjustable from 500 ms to 60 seconds. When every saved destination is available and the complete set of unique matches stays stable for 750 ms, the helper can place the windows early. Automatic placement and title matching default to off. Multiple otherwise identical windows can remain ambiguous.
 
 ## Where to look
 

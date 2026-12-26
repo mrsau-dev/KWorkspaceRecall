@@ -1,5 +1,13 @@
 # Verification record and release gates
 
+## KWorkspaceRecall 0.2.1
+
+Run `WR_TILES=1 scripts/lab.sh 1` with a built package. Add `WR_PEER_ID=tilefullscreen` to load the separate fullscreen plugin in the private test profile. The fixture creates eight labeled windows across three desktops, records visible frame bounds, reopens the clients in reverse order and visits every desktop twice. It checks the actual owner list of each KWin tile and compares measured frames within two logical pixels. It also inspects a checkpoint taken before the background desktops were visited.
+
+With 0.2.0 the first desktop switch lost all three tile memberships on the visited desktop. The corrected build passed all eight windows over six switches. With a five-second maximum, one virtual run observed all eight placement receipts in 1.34 seconds from client launch. The missing-window and missing-output cases waited for the configured deadline. These times are for synthetic clients on a private display. Real applications can take longer to reopen.
+
+The full Wayland run also passed the ten-window replay, manual intervention, multiple ambiguous clients, a helper crash, fullscreen, cancellation, state restoration, exclusion and history clearing. The XWayland replay verified ten of ten windows with private X11 sockets and software rendering. All three CTest suites, the documentation check and the selected Clang checks passed. A physical login with this build remains to be checked.
+
 ## KWorkspaceRecall 0.2.0
 
 The local Debian build passed all three CTest suites. The eight account tests use disposable homes, synthetic SQLite data, real KConfig tools and test substitutes for systemd and D-Bus. They cover fresh activation, repeat activation, migration from 0.1.0 through 0.1.2, refusal of edited files, recovery after injected failures, deactivation and preservation of opt-ins and shortcuts. Historical fixtures require local Git history.

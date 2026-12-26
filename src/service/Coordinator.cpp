@@ -42,11 +42,16 @@ static QString verify(const Slot &s, const Slot &actual, const QJsonObject &obse
     if (receipt.isEmpty())
         return "pending";
     const bool tileFallback = receipt.value("fallbackTile").toBool();
+    if (!tileFallback && (s.quick || s.tile.isValid()) && !observed.value("registered").toBool())
+        return "tile membership pending";
     const bool tileOk = tileFallback ? (!actual.quick && !actual.tile.isValid())
                                      : (actual.quick == s.quick && actual.tile == s.tile);
     if (s.desktops != actual.desktops || actual.output != receipt.value("output").toString() ||
-        s.minimized != actual.minimized || s.maximize != actual.maximize || !tileOk ||
-        !near(rectangle(observed.value("shown")), rectangle(receipt.value("expected"))))
+        s.minimized != actual.minimized || s.maximize != actual.maximize || !tileOk)
+        return "client-constrained";
+    if (observed.value("deferred").toBool())
+        return "tile assigned on inactive desktop";
+    if (!near(rectangle(observed.value("shown")), rectangle(receipt.value("expected"))))
         return "client-constrained";
     return tileFallback || receipt.value("fallbackOutput").toBool() ? "fallback verified"
                                                                     : "placement verified";
@@ -61,12 +66,14 @@ class Coordinator final : public QObject, protected QDBusContext
     /// Open private storage and protect the previous source before accepting any events. Throws on startup failure.
     explicit Coordinator(const QString &file) : history(file), source(history.source())
     {
-        for (auto *timer : {&debounce, &ceiling, &deadline, &settle})
+        for (auto *timer : {&debounce, &ceiling, &deadline, &settle, &ready})
             timer->setSingleShot(true);
+        ready.setTimerType(Qt::PreciseTimer);
         connect(&debounce, &QTimer::timeout, this, &Coordinator::flush);
         connect(&ceiling, &QTimer::timeout, this, &Coordinator::flush);
         connect(&deadline, &QTimer::timeout, this, &Coordinator::decide);
         connect(&settle, &QTimer::timeout, this, &Coordinator::finish);
+        connect(&ready, &QTimer::timeout, this, &Coordinator::finish);
         connect(&periodic, &QTimer::timeout, this, &Coordinator::flush);
         periodic.start(600000);
         Reload();
@@ -78,6 +85,7 @@ class Coordinator final : public QObject, protected QDBusContext
     /// Reload local settings and invalidate the previous policy. A new automatic run needs a fresh session.
     void Reload() noexcept
     {
+        resetReadiness();
         QSettings settings;
         auto salt = settings.value("Salt").toString();
         if (salt.isEmpty()) {
@@ -101,6 +109,7 @@ class Coordinator final : public QObject, protected QDBusContext
         requested = false;
         decideNow = false;
         deadline.stop();
+        resetReadiness();
         manual.clear();
         QSettings().setValue("Automatic", false);
         Q_EMIT Refresh();
@@ -110,6 +119,7 @@ class Coordinator final : public QObject, protected QDBusContext
     {
         if (!armed || frozen || !configured || !source.id || live.windows.empty())
             return false;
+        resetReadiness();
         started = true;
         deadline.start(delay);
         requested = true;
@@ -143,6 +153,8 @@ class Coordinator final : public QObject, protected QDBusContext
             protectedSource = false;
             started = true;
             deadline.stop();
+            resetReadiness();
+            requested = false;
             decideNow = false;
             return true;
         } catch (...) {
@@ -249,6 +261,7 @@ class Coordinator final : public QObject, protected QDBusContext
                 frozen = false;
                 configured = false;
                 deadline.stop();
+                resetReadiness();
                 settle.stop();
                 debounce.stop();
                 ceiling.stop();
@@ -272,6 +285,7 @@ class Coordinator final : public QObject, protected QDBusContext
             auto current = parse(wire(envelope.value("layout").toObject()));
             if (!current)
                 return {};
+            removeLogoutSurfaces(*current);
             auto observations = envelope.value("seen").toObject();
             for (auto [id, s] : current->windows.asKeyValueRange()) {
                 if (!observations.contains(id) || policy.value("exclude").toArray().contains(s.app))
@@ -286,6 +300,7 @@ class Coordinator final : public QObject, protected QDBusContext
             configured = true;
             excluded = envelope.value("excluded").toInt();
             unavailable = envelope.value("unavailable").toArray();
+            connectedOutputs = envelope.value("outputs").toArray();
             incomplete = !unavailable.isEmpty();
             // A burst of disappearances is evidence of possible teardown. Never promote it automatically.
             if (live.windows.size() - current->windows.size() >= 2 ||
@@ -296,6 +311,7 @@ class Coordinator final : public QObject, protected QDBusContext
             frozen = envelope.value("frozen").toBool();
             if (frozen) {
                 deadline.stop();
+                resetReadiness();
                 requested = false;
                 decideNow = false;
                 manual.clear();
@@ -324,7 +340,7 @@ class Coordinator final : public QObject, protected QDBusContext
         decideNow = true;
         Q_EMIT Refresh();
     }
-    /// Sample once more after client responses. No corrective resize loop is scheduled.
+    /// Request a fresh sample for the stability check or the post-placement check. Never resize on a timer.
     void finish() noexcept
     {
         Q_EMIT Refresh();
@@ -363,6 +379,48 @@ class Coordinator final : public QObject, protected QDBusContext
         QDBusReply<bool> result = QDBusConnection::sessionBus().call(q, QDBus::Block, 300);
         return !result.isValid() || result.value();
     }
+    /// Cancel the pending early decision and clear its identities. No input, I/O or failure result.
+    void resetReadiness() noexcept
+    {
+        ready.stop();
+        stablePairs.clear();
+    }
+    /**
+     * @brief Allow a complete startup cohort to finish before the configured upper bound.
+     * @param decisions Fresh one-to-one matches after user intervention and ambiguity checks.
+     * @param eligible Saved destinations after exclusions, including the desktop and monitor identities.
+     * @details Arm a short stability timer, or mark this fresh inventory for placement.
+     * @note Incomplete, blocked or changing groups keep the original deadline. No window I/O here.
+     */
+    void checkReadiness(const Decisions &decisions, const Layout &eligible)
+    {
+        if (!deadline.isActive() || !(automatic || requested) || incomplete || fault ||
+            eligible.windows.isEmpty() || decisions.pairs.size() != eligible.windows.size() ||
+            !claims.isEmpty() || !manual.isEmpty()) {
+            resetReadiness();
+            return;
+        }
+        for (auto it = decisions.pairs.cbegin(); it != decisions.pairs.cend(); ++it) {
+            const auto window = seen.value(it.key()).toObject();
+            // Keep the full observation period for monitors that are still coming online.
+            auto target = eligible.windows.value(it.value());
+            if (window.value("blocked").toBool() || window.contains("receipt") ||
+                !connectedOutputs.contains(target.output) || !resolveDesktops(target, eligible, live)) {
+                resetReadiness();
+                return;
+            }
+        }
+        if (stablePairs != decisions.pairs) {
+            stablePairs = decisions.pairs;
+            // Leave time for launch placeholders or duplicate windows to change the match set.
+            ready.start(750);
+        } else if (!ready.isActive()) {
+            // The timer only requested another inventory. Recheck the identities before consuming the deadline.
+            deadline.stop();
+            resetReadiness();
+            decideNow = true;
+        }
+    }
     /// Compute one plan on the helper thread. No command is issued twice. Propagate allocation failures to Inventory.
     QJsonObject plan()
     {
@@ -379,6 +437,7 @@ class Coordinator final : public QObject, protected QDBusContext
         }
         auto decisions = match(eligible, live, controlled);
         missing = decisions.missingCount;
+        checkReadiness(decisions, eligible);
         if ((decideNow && (automatic || requested)) || !manual.empty())
             conflict = conflictDetected();
         reasons = decisions.reasons;
@@ -459,10 +518,12 @@ class Coordinator final : public QObject, protected QDBusContext
     QTimer ceiling;                 ///< Five second maximum coalescing window.
     QTimer periodic;                ///< Ten minute integrity checkpoint, deduplicated by history.
     QTimer deadline;                ///< Bounded startup observation.
-    QTimer settle;                  ///< One verification request after placement.
-    int delay = 15000;              ///< Configurable observation interval in milliseconds.
-    int excluded = 0;               ///< Filtered client count.
-    int missing = 0;                ///< Saved windows in absent application groups.
+    QTimer ready;                   ///< Require 750 ms of stable, complete matches before an early attempt.
+    QMap<QString, QString> stablePairs; ///< Candidate handle-to-slot identities for a fresh inventory check.
+    QTimer settle;                      ///< One verification request after placement.
+    int delay = 15000;                  ///< Configurable observation interval in milliseconds.
+    int excluded = 0;                   ///< Filtered client count.
+    int missing = 0;                    ///< Saved windows in absent application groups.
     const bool armed = qEnvironmentVariableIntValue("KWORKSPACERECALL_ARMED") == 1; ///< Second explicit gate.
     bool conflict = false;        ///< Competing placement script or indeterminate script state.
     bool automatic = false;       ///< Settings opt-in gated by the process environment.
@@ -472,6 +533,7 @@ class Coordinator final : public QObject, protected QDBusContext
     bool requested = false;       ///< User asked for one bounded restore.
     bool configured = false;      ///< Privacy handshake completed.
     QJsonArray unavailable;       ///< Groups whose placeholders lack a normal frame.
+    QJsonArray connectedOutputs;  ///< Current monitor IDs for early placement. Never copied into saved slots.
     bool incomplete = false;      ///< At least one client has no ordinary geometry.
     bool protectedSource = false; ///< Keep tentative captures out of the next login source.
     bool shrinking = false;       ///< Burst close merits manual review.

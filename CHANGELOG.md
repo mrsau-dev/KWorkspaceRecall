@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — Persistent tiles and earlier placement
+
+- Register restored windows with KWin's quick and custom tiles so visiting another virtual desktop preserves the assignment. Track background tile membership until the visible frame can be verified.
+- Restore complete groups after 750 ms of stable matches, with the existing startup wait retained as the upper bound. Keep waiting for missing clients and displays.
+- Exclude Plasma's pinned logout screens from capture and from older login sources without rewriting saved history.
+- Added an eight-window test that checks tile ownership, visible geometry, incomplete sessions and six desktop switches.
+
 ## 0.2.0 — Native Debian installation
 
 - Install both Qt modules under the distribution's multiarch plugin root. The launcher opens the KCM directly. Removed the path helper and temporary environment file.

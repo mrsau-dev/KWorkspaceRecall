@@ -40,7 +40,8 @@ class Settings final : public KCModule
         delay = new QSpinBox(page);
         delay->setRange(500, 60000);
         delay->setSuffix(tr(" ms"));
-        form->addRow(tr("&Observe startup for"), delay);
+        delay->setToolTip(tr("Place windows sooner when every saved window has a stable, unique match."));
+        form->addRow(tr("&Maximum startup wait"), delay);
         excluded = new QLineEdit(page);
         hints = new QLineEdit(page);
         form->addRow(tr("&Excluded application IDs"), excluded);

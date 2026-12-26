@@ -77,13 +77,19 @@ Revision History::source() const
 {
     QSqlQuery q(db);
     check(q.exec("SELECT id,body,created FROM revisions WHERE promoted=1 ORDER BY id DESC"));
-    bool found = false;
+    bool invalid = false;
     while (q.next()) {
-        found = true;
-        if (auto data = parse(q.value(1).toByteArray()))
+        if (auto data = parse(q.value(1).toByteArray())) {
+            // Remove shell overlays from older login sources without rewriting the user's history.
+            const bool explicitlyEmpty = data->windows.isEmpty();
+            removeLogoutSurfaces(*data);
+            if (data->windows.isEmpty() && !explicitlyEmpty)
+                continue;
             return {q.value(0).toLongLong(), *data, q.value(2).toString()};
+        }
+        invalid = true;
     }
-    check(!found && !q.lastError().isValid());
+    check(!invalid && !q.lastError().isValid());
     return {};
 }
 

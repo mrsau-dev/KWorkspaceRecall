@@ -28,8 +28,10 @@ KW = "org.kde.KWin"
 CONFIG = HOME / ".config"
 CONFIG.mkdir()
 (CONFIG / "KWorkspaceRecall").mkdir()
+TILE_TEST = bool(os.environ.get("WR_TILES"))
 (CONFIG / "KWorkspaceRecall/Service.conf").write_text(
-    "[General]\nHints=org.example.restorefixture\nAutomatic=true\nWaitMs=900\n")
+    "[General]\nHints=org.example.restorefixture\nAutomatic=true\n"
+    + ("WaitMs=5000\n" if TILE_TEST else "WaitMs=900\n"))
 (CONFIG / "kwinrc").write_text(
     "[Desktops]\nNumber=3\nName_1=A\nName_2=B\nName_3=C\n[Plugins]\nkworkspacerecallEnabled=true\n")
 durations = []
@@ -175,6 +177,74 @@ def check_freeze():
     print("fullscreen, background edit, saving, cancel, automatic commit and quitting passed")
 
 
+def tile_cycle(seed, launched):
+    """Seed or replay eight private windows across three desktops. Return nothing or fail on lost tiles or bounds.
+
+    Only the private compositor is scripted. The seed records actual visible edges, independent of
+    the helper's floating restore geometry. During replay every desktop must survive two visits.
+    """
+    if not seed:
+        wait(lambda: sum(t["claimed"] for t in status()["targets"].values()) == 8, 8)
+        elapsed = time.monotonic() - launched
+        print(f"Eight placement receipts in {elapsed:.2f}s")
+        time.sleep(1.1)
+        reasons = [w["reason"] for w in status()["windows"].values()]
+        print("Initial results", reasons)
+        # Before visiting other desktops, verify that a snapshot still records all eight tiles.
+        with sqlite3.connect(HOME / ".local/state/kworkspacerecall/history.db") as db:
+            latest = db.execute("SELECT body FROM revisions ORDER BY id DESC LIMIT 1").fetchone()[0]
+            windows = json.loads(latest)["windows"]
+            pending_tiles = sum(w["tile"][2] > 0 for w in windows.values())
+    path = HOME / "tile-oracle.json"
+    frames = {} if seed else json.loads(path.read_text())
+    for visit, index in enumerate([1, 2, 0] * (1 if seed else 2)):
+        script(f"visit-{visit}", f"workspace.currentDesktop = workspace.desktops[{index}];")
+        time.sleep(.28)
+        if seed:
+            script(f"arrange-{visit}", """
+                for (const w of workspace.windowList()) {
+                    if (!w.captionNormal.startsWith("Synthetic-")) continue;
+                    const n = Number(w.captionNormal.split("-")[1]);
+                    if (n % 3 !== INDEX) continue;
+                    const desktop = workspace.desktops[INDEX];
+                    w.desktops = [desktop];
+                    workspace.rootTile(w.output, desktop).tiles[Math.floor(n/3)].manage(w);
+                }""".replace("INDEX", str(index)))
+            time.sleep(.4)
+        tag = f"BOUNDS-{visit} "
+        script(f"measure-{visit}", """
+            for (const w of workspace.windowList()) {
+                if (!w.captionNormal.startsWith("Synthetic-")) continue;
+                const n = Number(w.captionNormal.split("-")[1]);
+                if (n % 3 !== INDEX) continue;
+                const d = workspace.desktops[INDEX];
+                const tile = workspace.rootTile(w.output, d).tiles[Math.floor(n/3)];
+                const g = w.frameGeometry;
+                const ok = workspace.currentDesktop === d && w.desktops.length === 1 &&
+                    w.desktops[0] === d && tile.windows.indexOf(w) >= 0 && w.tile === tile;
+                print("BOUNDS-VISIT", JSON.stringify([n, ok, g.x, g.y, g.width, g.height]));
+            }""".replace("INDEX", str(index)).replace("VISIT", str(visit)))
+        expected = set(range(index, 8, 3))
+        wait(lambda: LOG.read_text().count(tag) >= len(expected))
+        readings = [json.loads(line.split(tag)[1]) for line in LOG.read_text().splitlines() if tag in line]
+        assert {r[0] for r in readings} == expected, readings
+        for n, owned, *frame in readings:
+            assert owned, ("Lost tile on desktop switch", n, visit, frame)
+            if seed:
+                frames[str(n)] = frame
+            else:
+                assert max(abs(x-y) for x, y in zip(frame, frames[str(n)])) <= 2, (n, frame, frames[str(n)])
+    if seed:
+        path.write_text(json.dumps(frames))
+        assert control("SaveNow") == "true"
+    else:
+        assert pending_tiles == 8, "Background tile associations were lost from the checkpoint"
+        assert all(r in ("placement verified", "tile assigned on inactive desktop") for r in reasons), reasons
+        wait(lambda: sum(w["reason"] == "placement verified" for w in status()["windows"].values()) == 8)
+        assert elapsed < 4, "Complete layout waited for the entire five-second timeout"
+        print("Verified all eight tile owners and frame bounds through six desktop switches")
+
+
 def session(order, seed=False, mode="normal"):
     """Create a separate compositor and helper. Require a correlated inventory and independent placement evidence."""
     procs = []
@@ -203,6 +273,20 @@ def session(order, seed=False, mode="normal"):
             if mode!="xcb":
                 procs.append(sp.Popen([BUILD/"fixture", *map(str, order)], env=env, stdout=out, stderr=out))
             wait(lambda: len(status()["windows"])==len(order))
+            if mode in ("partial-tiles", "missing-monitor"):
+                # A stable subset must not preempt the remaining client's or output's observation period.
+                time.sleep(1.3)
+                snapshot = status()
+                assert snapshot["missing"] == int(mode == "partial-tiles") and snapshot["protected"]
+                assert not any(t["claimed"] for t in snapshot["targets"].values())
+                wait(lambda: any(t["claimed"] for t in status()["targets"].values()), 6)
+                elapsed = time.monotonic() - launched
+                assert elapsed >= 4.6, elapsed
+                print(f"{mode} kept the five-second deadline ({elapsed:.2f}s from launch)")
+                return
+            if mode == "tiles":
+                tile_cycle(seed, launched)
+                return
             if mode=="controls":
                 control("Pause")
                 time.sleep(1.3)
@@ -377,6 +461,18 @@ count = int(sys.argv[1])
 assert 1 <= count <= 100
 check_settings()
 labels = list(range(10))
+if TILE_TEST:
+    session(list(range(8)), seed=True, mode="tiles")
+    session(list(range(7)), mode="partial-tiles")
+    session(list(reversed(range(8))), mode="tiles")
+    # The helper is stopped. Model a disconnected destination only in the disposable fixture.
+    with sqlite3.connect(HOME / ".local/state/kworkspacerecall/history.db") as db:
+        revision, blob = db.execute("SELECT id, body FROM revisions WHERE promoted=1 ORDER BY id DESC LIMIT 1").fetchone()
+        synthetic = json.loads(blob)
+        next(iter(synthetic["windows"].values()))["output"] = "absent-virtual-monitor"
+        db.execute("UPDATE revisions SET body=? WHERE id=?", (json.dumps(synthetic).encode(), revision))
+    session(list(range(8)), mode="missing-monitor")
+    sys.exit(0)
 if PEER:
     session(labels, seed=True)
     session(list(reversed(labels)))

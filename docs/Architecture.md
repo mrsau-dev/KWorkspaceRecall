@@ -33,6 +33,8 @@ Resolve stable desktop IDs first, then require a unique matching name on both si
 
 Set desktops and output before applying the frame. For a custom tile, search at most 256 nodes for a unique matching leaf. Quick tiles use edge flags. Changed layouts fall back to a normal frame. The plugin does not edit a layout, activate a client or switch the current desktop explicitly. KWin rules and client constraints can override a request. A subsequent observation compares each edge within two logical pixels. A fallback is labeled separately.
 
+KWin 6.6.7 consults each desktop's tile manager when the desktop becomes active. A window-level resize request alone can appear correct until the first switch. Use `Tile::manage` to establish ownership. Background windows can have a registered owner before a client receives its resize. The bridge samples the manager's association in that interval and reports the deferred state separately. KWin applies the size on activation. The helper requires membership and matching visible edges for final verification.
+
 ### Decision 5 — Separate promotion from capture
 
 Schema 1 stores revisions with an incrementing ID, UTC timestamp, generation, capture reason, promotion flag and complete JSON body. The transaction boundary is the completion marker. The body contains desktop names and window slots with application identity, role, optional digest, membership, output, work area, normal frame, normalized custom tile, quick flags, maximize axes and minimized state. Display scale and orientation are represented indirectly by logical coordinates. No complete physical display inventory or activity membership is stored.
@@ -40,5 +42,11 @@ Schema 1 stores revisions with an incrementing ID, UTC timestamp, generation, ca
 The store keeps up to 20 promoted and five provisional revisions. Identical consecutive bodies within a class reuse an ID. The helper caches immediately, debounces 750 ms, caps ordinary deferral at five seconds and checks every ten minutes. Only an explicit manual save may promote an empty layout. A freeze flushes the current model and ignores subsequent teardown updates until a fresh normal enumeration.
 
 The startup source remains protected until every eligible saved slot has a verified placement after settling, or a manual save replaces it. A burst of two or more disappearances in one inventory keeps subsequent checkpoints provisional until manual save or a new session. This deliberately favors retaining a complete source. Missing, manually handled or ambiguous clients can leave newer changes provisional. A slow series of closes before a freeze can still look like ordinary editing.
+
+Plasma can present one pinned logout screen per output before KWin announces the session freeze. The helper removes these shell surfaces from incoming inventories and from the in-memory view of legacy checkpoints. This leaves historical rows intact and avoids waiting for logout screens that cannot reopen.
+
+### Decision 6 — End the observation period early for a complete layout
+
+The configured deadline starts with the first usable client. When every saved destination has a unique match, all target outputs and desktops are available and no client is waiting for ordinary geometry, the helper tracks the exact handle-to-slot map for 750 ms. Changes reset that timer. Its expiry requests a fresh inventory. The helper checks the map again, honors manual intervention and checks for conflicting placement scripts before issuing any commands. The original deadline stays armed while matches are incomplete. It still permits a partial placement. New clients arriving after the decision may require review.
 
 The source of truth for session semantics here is the matching 6.6.7 implementation in src/sm.cpp. The adapter listens to EffectsHandler::sessionStateChanged and reads SessionState by name. The private test driver alone uses setState values 0 for saving, 1 for quitting and 2 for normal. The version's interface XML describes a different mapping. A simulated state sequence cannot establish the order used by a physical logout.

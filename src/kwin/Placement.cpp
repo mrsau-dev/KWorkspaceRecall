@@ -17,8 +17,16 @@ static QString identity(LogicalOutput *output)
     return output->uuid().isEmpty() ? output->name() : output->uuid();
 }
 
+QJsonArray outputIds()
+{
+    QJsonArray result;
+    for (auto *output : workspace()->outputs())
+        result.append(identity(output));
+    return result;
+}
+
 std::optional<Slot> sample(KWin::Window *w, const QString &app, const QString &hint,
-                           const std::optional<Slot> &previous)
+                           const std::optional<Slot> &previous, QJsonObject &observation)
 {
     if (!w->output() || w->isRequestedFullScreen() || w->isFullScreen() ||
         w->requestedMaximizeMode() != w->maximizeMode() || w->requestedTile() != w->tile())
@@ -34,7 +42,16 @@ std::optional<Slot> sample(KWin::Window *w, const QString &app, const QString &h
     s.area = workspace()->clientArea(MaximizeArea, w->output(), desktop);
     s.maximize = int(w->maximizeMode());
     s.minimized = w->isMinimized();
-    if (auto *tile = w->tile()) {
+    auto *tile = w->tile();
+    // A tile on an inactive desktop owns the window before the client can display its final frame.
+    // Preserve that association even if the session is saved before the user visits the desktop.
+    if (!tile && !w->isOnCurrentDesktop() && !s.maximize) {
+        if (auto *manager = workspace()->tileManager(w->output()))
+            tile = manager->tileForWindow(w, desktop);
+    }
+    if (tile) {
+        observation["registered"] = tile->windows().contains(w);
+        observation["deferred"] = !w->tile();
         if (tile->quickTileMode() == QuickTileFlag::Custom)
             s.tile = tile->relativeGeometry();
         else
@@ -109,8 +126,11 @@ QJsonObject place(KWin::Window *w, const Slot &s)
 
     // Resolve everything before touching the window. KWin rules still mediate the actual changes.
     auto *tile = compatible(workspace()->tileManager(output), desktop, s);
-    if (w->requestedTile())
-        w->requestTile(nullptr);
+    if (auto *previous = w->requestedTile()) {
+        // Release the old owner's membership as well as any unregistered pending resize.
+        if (!previous->unmanage(w))
+            w->requestTile(nullptr);
+    }
     if (w->requestedMaximizeMode() != MaximizeRestore)
         w->maximize(MaximizeRestore);
     w->setDesktops(desktops);
@@ -118,10 +138,14 @@ QJsonObject place(KWin::Window *w, const Slot &s)
         w->sendToOutput(output);
     w->moveResize(frame);
     QRectF expected = frame;
-    if (tile) {
+    if (tile && tile->manage(w)) {
+        // KWin rebuilds the requested tile from the desktop's membership on every switch.
+        // A background Wayland client can defer resize acknowledgements. Leave its request
+        // to KWin on desktop activation so a stale buffer cannot count as the final size.
         expected = tile->windowGeometry();
-        w->requestTile(tile);
         w->setGeometryRestore(frame);
+    } else if (tile) {
+        return {{"skip", "tile rejected"}};
     } else if (s.maximize) {
         w->maximize(MaximizeMode(s.maximize), frame);
         if (s.maximize & MaximizeHorizontal) {

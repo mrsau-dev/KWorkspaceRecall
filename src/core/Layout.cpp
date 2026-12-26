@@ -49,6 +49,18 @@ QString normalize(QString app)
     return app;
 }
 
+void removeLogoutSurfaces(Layout &layout)
+{
+    // Plasma can report a normal, pinned surface on each output before session freeze.
+    // These shell surfaces never reopen. Keep ordinary applications on all desktops eligible.
+    for (auto it = layout.windows.begin(); it != layout.windows.end();) {
+        if (it->app == QStringLiteral("ksmserver-logout-greeter") && it->desktops.isEmpty())
+            it = layout.windows.erase(it);
+        else
+            ++it;
+    }
+}
+
 QJsonArray rect(QRectF r)
 {
     return {r.x(), r.y(), r.width(), r.height()};

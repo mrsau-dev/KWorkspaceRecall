@@ -84,6 +84,8 @@ struct Decisions {
 bool usable(QRectF r) noexcept;
 /// Normalize a desktop ID or class on any thread. Return empty for missing identity.
 QString normalize(QString app);
+/// Remove Plasma's pinned logout surfaces from an inventory in place. No I/O or failure result.
+void removeLogoutSurfaces(Layout &layout);
 /// Return a JSON array of four logical components. Pure, no validation.
 QJsonArray rect(QRectF r);
 /// Decode four numeric components on any thread. Malformed values yield an empty frame.

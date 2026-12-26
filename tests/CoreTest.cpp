@@ -137,6 +137,25 @@ class CoreTest final : public QObject
         slot.remove("desktops");
         QVERIFY(!decode(slot));
     }
+    /// Simulate an old login checkpoint with three shell overlays. Keep all ten real slots, including pinned ones.
+    void logoutSurfaces()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        History history(dir.filePath("shell.db"));
+        auto l = example();
+        l.windows["0"].desktops.clear();
+        for (int i = 0; i < 3; ++i) {
+            auto overlay = l.windows["0"];
+            overlay.app = "ksmserver-logout-greeter";
+            l.windows.insert(QString("greeter-%1").arg(i), overlay);
+        }
+        history.save(l, "old", "settled", true);
+        removeLogoutSurfaces(l);
+        QCOMPARE(l.windows.size(), 10);
+        QCOMPARE(serialize(history.source().layout), serialize(l));
+        QCOMPARE(match(history.source().layout, l).missingCount, 0);
+    }
     /// Reopen a private database and verify independent retention, deduplication, manual empty and clearing.
     void recovery()
     {

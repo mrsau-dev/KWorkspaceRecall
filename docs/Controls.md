@@ -7,7 +7,7 @@ The native KDE module has Restore and Review and diagnostics tabs. Each control 
 | Control | Effect |
 | --- | --- |
 | Automatically place reopened windows | Opt in for future startup observation windows. Disabled unless the helper has been explicitly armed |
-| Observe startup for | Wait from the first usable client before considering the group. Increasing this gives late windows more time |
+| Maximum startup wait | Allow this much time from the first usable client. Complete matches can proceed after 750 ms of stability. Increase the limit for slow applications or monitors |
 | Excluded application IDs | Omit all windows of each named application. Enter comma-separated desktop IDs |
 | Title matching for | Opt in to matching normalized caption fingerprints for specified application IDs |
 | Save layout now | Replace the protected source with the current complete layout. An explicitly empty workspace is allowed |
@@ -16,6 +16,8 @@ The native KDE module has Restore and Review and diagnostics tabs. Each control 
 | Forget stored layouts | After confirmation, delete history, rotate the fingerprint salt and suspend recording |
 | Resume capture | Restart observation after forgetting layouts. Placement stays disabled |
 | Assign selected window | Confirm one ambiguous window and compatible destination. The helper rejects duplicate claims and incompatible apps |
+
+A result of **tile assigned on inactive desktop** means KWin has registered the tile. Visit that desktop to apply the visible size, then use **Refresh** to check the result.
 
 **A verified placement means the observed placement agrees with the assigned slot.** Only independent labels or the owner can confirm the identity. A client-constrained result means the compositor or application did not settle at the requested state. A missing count means fewer clients in an application group returned. KWorkspaceRecall never relaunches those applications.
 

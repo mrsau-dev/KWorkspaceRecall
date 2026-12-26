@@ -141,7 +141,8 @@ class Bridge final : public Plugin
                 const auto hint = digest(w, app);
                 const auto previous =
                     cache.contains(id) ? std::optional<Slot>(cache.value(id)) : std::nullopt;
-                const auto slot = sample(w, app, hint, previous);
+                QJsonObject observation;
+                const auto slot = sample(w, app, hint, previous, observation);
                 if (slot)
                     cache[id] = *slot;
                 // Revocation also applies to the cached pre-fullscreen frame.
@@ -153,16 +154,18 @@ class Bridge final : public Plugin
                     continue;
                 }
                 current.windows[id] = cache.value(id);
-                observed[id] = QJsonObject{{"controlled", controlled.contains(id)},
-                                           {"blocked", !slot.has_value()},
-                                           {"shown", rect(w->frameGeometry())},
-                                           {"receipt", receipts.value(id)}};
+                observation["controlled"] = controlled.contains(id);
+                observation["blocked"] = !slot.has_value();
+                observation["shown"] = rect(w->frameGeometry());
+                observation["receipt"] = receipts.value(id);
+                observed[id] = observation;
             }
         }
         return {{"version", 1},
                 {"generation", generation},
                 {"seq", epoch},
                 {"layout", unpack(serialize(current))},
+                {"outputs", outputIds()},
                 {"seen", observed},
                 {"excluded", excluded},
                 {"unavailable", unavailable},
