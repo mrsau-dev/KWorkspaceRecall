@@ -13,6 +13,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusContext>
 #include <QDBusReply>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QSettings>
@@ -157,6 +158,7 @@ class Coordinator final : public QObject, protected QDBusContext
         retry.cancel();
         try {
             source = history.source();
+            Q_EMIT Refresh();
             claims.clear();
             protectedSource = false;
             started = true;
@@ -327,11 +329,22 @@ class Coordinator final : public QObject, protected QDBusContext
             if (!envelope.value("armed").toBool())
                 retry.cancel();
             retry.observe(live, unavailable);
+            for (const auto &id : envelope.value("consumed").toArray())
+                if (source.layout.windows.contains(id.toString()))
+                    claims.insert(id.toString());
             if (!started && source.id && !live.windows.empty()) {
                 started = true;
                 deadline.start(delay);
             }
             reply["moves"] = plan();
+            if (automatic && !requested && !fault && source.id && (!started || deadline.isActive()) &&
+                envelope.value("armed").toBool() && !unavailable.contains(QString())) {
+                // Before the first client, bound each approval by the observation period.
+                // Subsequent replies cannot extend a running deadline.
+                const int remaining = started ? deadline.remainingTime() : delay;
+                reply["until"] = QDeadlineTimer(remaining, Qt::PreciseTimer).deadline();
+                reply["arrivals"] = arrivals();
+            }
             return wire(reply);
         } catch (...) {
             fault = true;
@@ -340,6 +353,27 @@ class Coordinator final : public QObject, protected QDBusContext
     }
 
   private:
+    /// Return one-use destinations for absent singletons on the helper thread. Skip uncertain identities,
+    /// claimed slots, unresolved outputs and desktops. No I/O. KWin checks live script state on use.
+    QJsonObject arrivals() const
+    {
+        QMap<QString, int> groups;
+        for (const auto &s : source.layout.windows)
+            ++groups[s.app];
+        for (const auto &w : live.windows)
+            ++groups[w.app];
+        QJsonObject result;
+        for (auto [id, s] : source.layout.windows.asKeyValueRange()) {
+            auto target = s;
+            if (groups.value(s.app) != 1 || claims.contains(id) || unavailable.contains(s.app) ||
+                policy.value("exclude").toArray().contains(s.app) ||
+                policy.value("hints").toArray().contains(s.app) || !s.hint.isEmpty() || !s.key.isEmpty() ||
+                !connectedOutputs.contains(s.output) || !resolveDesktops(target, source.layout, live))
+                continue;
+            result[s.app] = QJsonObject{{"slot", id}, {"target", encode(target)}};
+        }
+        return result;
+    }
     /// At the bounded deadline request a fresh inventory. A missing bridge cannot initiate a move.
     void decide() noexcept
     {

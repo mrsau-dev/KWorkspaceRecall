@@ -75,7 +75,7 @@ if(NOT abi MATCHES "6\\.6\\.7\"" OR NOT EXISTS "${KWIN_SOURCE}/src/tiles/tileman
     message(FATAL_ERROR "Requires KWin SDK 6.6.7 and -DKWIN_SOURCE=/path/to/kwin-6.6.7")
 endif()
 add_library(kworkspacerecall MODULE src/kwin/Bridge.cpp src/kwin/Placement.cpp)
-target_include_directories(kworkspacerecall SYSTEM PRIVATE "${KWIN_SOURCE}/src")
+target_include_directories(kworkspacerecall SYSTEM PRIVATE "${KWIN_SOURCE}/src" "${qt}/QtQml")
 meta(kworkspacerecall src/kwin/Bridge.cpp src/kwin/plugin.json)
 target_link_libraries(kworkspacerecall PRIVATE model -l:libkwin.so.6 -l:libQt6DBus.so.6 -l:libQt6Gui.so.6)
 target_link_options(kworkspacerecall PRIVATE -Wl,-z,defs)

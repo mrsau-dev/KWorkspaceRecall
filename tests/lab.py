@@ -331,33 +331,35 @@ def staggered(procs, out, env, seed):
         assert revisions() == [(status()["last"], "exit")]
         return
 
-    # The oracle uses fixture labels and KWin signals only. Keep the third saved app closed.
+    # KWin can dispatch the scripting wrapper before the native plugin. Inspect the
+    # result on the first event-loop turn, regardless of listener registration order.
     script("time-desktops", """
+        const timers = [];
         workspace.windowAdded.connect(function(w) {
             if (!w.captionNormal.startsWith("Synthetic-")) return;
             const n = Number(w.captionNormal.split("-")[1]);
-            const start = Date.now();
-            w.desktopsChanged.connect(function() {
+            const timer = new QTimer();
+            timers.push(timer);
+            timer.singleShot = true;
+            timer.timeout.connect(function() {
                 if (w.desktops.length === 1 && w.desktops[0] === workspace.desktops[n])
-                    print("ARRIVED", n, Date.now() - start);
+                    print("ONMAP", n);
             });
+            timer.start(0);
         });
     """)
     first = launch(1)
     wait(lambda: len(status()["windows"]) == 1)
     time.sleep(1)
-    before_second = "ARRIVED 1 " in LOG.read_text()
+    before_second = "ONMAP 1" in LOG.read_text()
     launch(2)
     wait(lambda: sum(t["claimed"] for t in status()["targets"].values()) == 2, 18)
-    wait(lambda: LOG.read_text().count("ARRIVED ") >= 2)
-    times = [line.split("ARRIVED ")[1].split() for line in LOG.read_text().splitlines() if "ARRIVED " in line]
-    print("Window added to correct desktop (label, ms):", times)
+    assert before_second and "ONMAP 2" in LOG.read_text(), LOG.read_text()[-900:]
+    print("Both clients on the correct desktop by the first event loop turn")
     assert status()["missing"] == 1 and status()["protected"]
     script("verify-staggered", "const SEED=false;" + ORACLE)
     wait(lambda: LOG.read_text().count("ORACLE") == 2)
     assert all(f"ORACLE {n} PASS" in LOG.read_text() for n in (1, 2))
-    assert before_second and sorted(int(n) for n, _ in times) == [1, 2]
-    assert all(0 <= int(ms) < 1000 for _, ms in times), times
 
     # A newly opened window must not reuse the first client's already consumed destination.
     stop(first)
@@ -365,7 +367,7 @@ def staggered(procs, out, env, seed):
     launch(1)
     wait(lambda: len(status()["windows"]) == 2)
     time.sleep(.65)
-    assert LOG.read_text().count("ARRIVED ") == 2
+    assert LOG.read_text().count("ONMAP ") == 2
     assert any(row["reason"] == "reserved" for row in status()["windows"].values())
     # Act after KWin has mapped the window and the helper has started its 150 ms check.
     # Initialization inside windowAdded can run before the bridge even sees that client.

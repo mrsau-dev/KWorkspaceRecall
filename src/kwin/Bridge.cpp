@@ -11,10 +11,12 @@
 #include <QDBusMessage>
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
+#include <QDeadlineTimer>
 #include <QTimer>
 #include <QUuid>
 #include <effect/effecthandler.h>
 #include <plugin.h>
+#include <scripting/scripting.h>
 #include <virtualdesktops.h>
 #include <window.h>
 #include <workspace.h>
@@ -35,15 +37,22 @@ class Bridge final : public Plugin
         connect(&batch, &QTimer::timeout, this, &Bridge::publish);
         connect(workspace(), &Workspace::windowAdded, this, &Bridge::watch);
         connect(workspace(), &Workspace::windowRemoved, this, &Bridge::forget);
-        connect(workspace(), &Workspace::outputsChanged, this, &Bridge::dirty);
-        connect(VirtualDesktopManager::self(), &VirtualDesktopManager::countChanged, this, &Bridge::dirty);
+        connect(workspace(), &Workspace::outputsChanged, this, &Bridge::refresh);
+        connect(VirtualDesktopManager::self(), &VirtualDesktopManager::countChanged, this, &Bridge::refresh);
         connect(&watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, &Bridge::reconnect);
-        QDBusConnection::sessionBus().connect(Service, Path, Api, "Refresh", this, SLOT(dirty()));
+        QDBusConnection::sessionBus().connect(Service, Path, Api, "Refresh", this, SLOT(refresh()));
         for (auto *w : workspace()->windows())
             watch(w);
-        dirty();
+        refresh();
     }
   private Q_SLOTS:
+    /// Revoke preapproved destinations and queue a fresh asynchronous handshake. No movement on failure.
+    void refresh() noexcept
+    {
+        arrivals = {};
+        ++epoch;
+        batch.start(0);
+    }
     /// Invalidate older plans immediately. Coalesce normal changes without starving a continuous drag.
     void dirty() noexcept
     {
@@ -57,7 +66,52 @@ class Bridge final : public Plugin
     void reconnect() noexcept
     {
         policy = {};
-        dirty();
+        refresh();
+    }
+    /// Read the same normalized app ID for early and ordinary samples. An unknown class yields no match.
+    static QString application(Window *w)
+    {
+        const auto id = normalize(w->desktopFileName());
+        return id.isEmpty() ? normalize(w->resourceClass()) : id;
+    }
+    /// Consume a one-use login destination in windowAdded, before returning to the compositor.
+    /// Require an ordinary client, an exact app and role, no live rival and a current deadline.
+    /// On uncertainty leave placement to the helper. Never wait for D-Bus or application replies here.
+    void arrive(Window *w)
+    {
+        if (arrivals.isEmpty() || clients.size() > MaxWindows || !armed || !effects ||
+            effects->sessionState() != SessionState::Normal ||
+            QDeadlineTimer::current(Qt::PreciseTimer).deadline() >= until)
+            return;
+        const auto app = application(w);
+        const auto command = arrivals.take(app).toObject();
+        const auto id = command.value("slot").toString();
+        if (id.isEmpty() || consumed.contains(id) || !Scripting::self() ||
+            Scripting::self()->isScriptLoaded(QStringLiteral("rememberwindowpositions")))
+            return;
+        for (auto it = clients.cbegin(); it != clients.cend(); ++it) {
+            if (it.key() == w)
+                continue;
+            const auto other = application(it.key());
+            if (other.isEmpty() || other == app)
+                return;
+        }
+        const auto target = decode(command.value("target").toObject());
+        QJsonObject observation;
+        const auto current = sample(w, app, {}, {}, observation);
+        // A client already on the correct desktop can settle before its first resize.
+        if (!target || !current || target->app != app || current->role != target->role ||
+            current->desktops == target->desktops || !outputIds().contains(target->output))
+            return;
+        const auto handle = clients.value(w);
+        consumed.insert(id);
+        applying = w;
+        auto receipt = place(w, *target);
+        applying = nullptr;
+        receipt["slot"] = id;
+        receipt["instant"] = true;
+        if (clients.contains(w))
+            receipts[handle] = receipt;
     }
     /// Track normal clients only. Sender/context destruction disconnects all callbacks automatically.
     void watch(Window *w) noexcept
@@ -78,6 +132,11 @@ class Bridge final : public Plugin
         // Even a gesture before the first ordinary sample must veto a later automatic move.
         connect(w, &Window::interactiveMoveResizeStarted, this, &Bridge::intervention);
         connect(w, &Window::desktopsChanged, this, &Bridge::intervention);
+        try {
+            arrive(w);
+        } catch (...) {
+            applying = nullptr;
+        }
         dirty();
     }
     /// Remember manual activity for this handle until close. Ignore synchronous signals from our own move.
@@ -100,6 +159,7 @@ class Bridge final : public Plugin
     /// Forward session transitions without waiting for the normal debounce or any storage response.
     void sessionChanged() noexcept
     {
+        arrivals = {};
         ++epoch;
         batch.stop();
         publish();
@@ -130,9 +190,7 @@ class Bridge final : public Plugin
             for (auto [w, id] : clients.asKeyValueRange()) {
                 if (w->isDeleted() || !w->isNormalWindow() || w->isTransient())
                     continue;
-                auto app = normalize(w->desktopFileName());
-                if (app.isEmpty())
-                    app = normalize(w->resourceClass());
+                auto app = application(w);
                 if (policy.value("exclude").toArray().contains(app)) {
                     ++excluded;
                     cache.remove(id);
@@ -164,6 +222,7 @@ class Bridge final : public Plugin
         return {{"version", 1},
                 {"generation", generation},
                 {"seq", epoch},
+                {"consumed", QJsonArray::fromStringList(consumed.values())},
                 {"layout", unpack(serialize(current))},
                 {"outputs", outputIds()},
                 {"seen", observed},
@@ -212,11 +271,13 @@ class Bridge final : public Plugin
                     cache.clear();
                     receipts = {};
                 }
-                dirty();
+                refresh();
                 return;
             }
             if (!armed || !effects || effects->sessionState() != SessionState::Normal)
                 return;
+            arrivals = response.value("arrivals").toObject();
+            until = response.value("until").toInteger();
             auto moves = response.value("moves").toObject();
             for (auto i = moves.begin(); i != moves.end(); ++i) {
                 const auto id = i.key();
@@ -254,6 +315,9 @@ class Bridge final : public Plugin
     QSet<QString> controlled;        ///< Handles protected by manual intervention.
     QJsonObject receipts;            ///< One attempt per live handle, including rejections.
     QJsonObject policy;              ///< Helper-provided privacy rules.
+    QJsonObject arrivals;            ///< Login-only destinations revoked on refresh and helper disconnect.
+    QSet<QString> consumed;          ///< Retain early claims even if a client closes before its first sample.
+    qint64 until = 0;                ///< Absolute monotonic milliseconds, shared across local Qt processes.
     Window *applying = nullptr;      ///< Guard against interpreting our own signals as user input.
     bool listening = false;          ///< Effects may initialize after the plugin factory.
 };
