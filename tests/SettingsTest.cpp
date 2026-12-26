@@ -21,12 +21,22 @@
 static bool checkReview(QWidget *root)
 {
     auto *tabs = root->findChild<QTabWidget *>();
-    auto *list = root->findChild<QTreeWidget *>();
+    auto *list = root->findChild<QTreeWidget *>("Windows");
     auto *choices = root->findChild<QComboBox *>();
     auto *assign = root->findChild<QPushButton *>("Assign");
     if (!tabs || !list || !choices || !assign || list->topLevelItemCount() != 2)
         return false;
+    tabs->setCurrentIndex(3);
+    auto *history = root->findChild<QTreeWidget *>("Layouts");
+    auto *restore = root->findChild<QPushButton *>("RestoreRevision");
+    auto *apps = root->findChild<QListWidget *>("LaunchApps");
+    if (!history || !history->currentItem() || !restore || !restore->isEnabled() || !apps ||
+        apps->count() != 1 || apps->item(0)->checkState() != Qt::Unchecked)
+        return false;
+    apps->item(0)->setCheckState(Qt::Checked);
     tabs->setCurrentIndex(1);
+    if (apps->item(0)->checkState() != Qt::Checked)
+        return false;
     list->setCurrentItem(list->topLevelItem(0));
     return choices->count() == 10 && assign->isEnabled() && !assign->isHidden();
 }
@@ -70,9 +80,9 @@ int main(int argc, char **argv)
     auto *tabs = root->findChild<QTabWidget *>();
     auto *enable = root->findChild<QPushButton *>("Enable");
     if (!save || !save->isChecked() || !restore || !restore->isChecked() || !delay || delay->value() != 15 ||
-        !tabs || tabs->count() != 4 || !enable || enable->isHidden())
+        !tabs || tabs->count() != 5 || !enable || enable->isHidden())
         return 4;
-    for (const auto &name : {"SaveNow", "RestoreNow", "Assign", "Pause", "Forget"}) {
+    for (const auto &name : {"SaveNow", "RestoreNow", "RestoreRevision", "Assign", "Pause", "Forget"}) {
         auto *button = root->findChild<QPushButton *>(name);
         if (!button || button->isEnabled())
             return 5;

@@ -392,6 +392,55 @@ def staggered(procs, out, env, seed):
     print("Independent placement, consumed destinations and early manual control passed")
 
 
+def browse_history():
+    """Save two positions and restore the older one after a manual edit on the disposable compositor.
+
+    Check both real frames through KWin, the latest source, the privacy boundary and cancelled
+    logout behavior. Any movement after exclusion, silent promotion or stale ID acceptance fails.
+    """
+    script("first-save", "const SEED=true;" + ORACLE)
+    wait(lambda: len({tuple(w["desktops"]) for w in status()["windows"].values()}) == 2)
+    wait(lambda: all(w["frame"][0] in (80, 910) for w in status()["windows"].values()))
+    assert control("SaveNow") == "true"
+    older = status()["source"]
+    script("second-save", """
+        for (const w of workspace.windowList()) {
+            if (!w.captionNormal.startsWith("Synthetic-")) continue;
+            w.desktops = [workspace.desktops[2]];
+            w.frameGeometry = {x:400, y:700, width:500, height:356};
+        }
+    """)
+    wait(lambda: all(w["frame"][0] == 400 for w in status()["windows"].values()))
+    assert control("SaveNow") == "true"
+    latest = status()["source"]
+    raw = control("Layouts")
+    rows = json.loads(raw)["layouts"]
+    assert [r["id"] for r in rows] == [latest, older] and latest != older
+    assert all(len(r["windows"]) == 2 and r["reason"] == "manual" for r in rows)
+    assert all(field not in raw for field in ("hint", "Synthetic-", "salt", "generation", "parts", "instance"))
+    before = revisions()
+    assert control("RestoreRevision", str(latest + 1)) == "false"
+    assert control("RestoreRevision", str(older)) == "true"
+    wait(lambda: all(w["reason"] == "placement verified" for w in status()["windows"].values()))
+    script("verify-history", "const SEED=false;" + ORACLE)
+    wait(lambda: all(f"ORACLE {n} PASS" in LOG.read_text() for n in (0, 1)))
+    assert status()["source"] == latest and revisions() == before and status()["retryCount"] == 0
+    set_state(1)
+    wait(lambda: status()["frozen"])
+    set_state(2)
+    wait(lambda: not status()["frozen"])
+    assert revisions() == before and status()["source"] == latest
+    assert control("RestoreRevision", str(latest)) == "true"
+    wait(lambda: all(w["frame"][0] == 400 for w in status()["windows"].values()))
+    with (CONFIG / "KWorkspaceRecall/Service.conf").open("a") as prefs:
+        prefs.write("\n[General]\nExclude=org.example.restorefixture\n")
+    control("Reload")
+    wait(lambda: status()["excluded"] == 2)
+    assert "restorefixture" not in control("Layouts")
+    assert control("RestoreRevision", str(older)) == "false"
+    print("History preview, restore in both directions, exclusions and cancelled logout passed")
+
+
 def session(order, seed=False, mode="normal"):
     """Create a separate compositor and helper. Require a correlated inventory and independent placement evidence."""
     procs = []
@@ -428,6 +477,9 @@ def session(order, seed=False, mode="normal"):
             if mode!="xcb":
                 procs.append(sp.Popen([BUILD/"fixture", *map(str, order)], env=env, stdout=out, stderr=out))
             wait(lambda: len(status()["windows"])==len(order))
+            if mode == "history":
+                browse_history()
+                return
             if mode == "defaults":
                 # With a single app window, no preferences or title fingerprints are needed.
                 assert status()["automatic"] and status()["saveOnExit"]
@@ -693,6 +745,9 @@ count = int(sys.argv[1])
 assert 1 <= count <= 100
 check_settings()
 labels = list(range(10))
+if os.getenv("WR_HISTORY"):
+    session([1, 0], mode="history")
+    sys.exit(0)
 if os.environ.get("WR_STAGGERED"):
     (CONFIG / "KWorkspaceRecall/Service.conf").unlink()
     session([], seed=True, mode="staggered")

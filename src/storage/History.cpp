@@ -75,22 +75,31 @@ History::~History()
 
 Revision History::source() const
 {
+    return recent(1).value(0);
+}
+
+QList<Revision> History::recent(int limit) const
+{
     QSqlQuery q(db);
-    check(q.exec("SELECT id,body,created,generation FROM revisions WHERE promoted=1 ORDER BY id DESC"));
+    check(
+        q.exec("SELECT id,body,created,generation,reason FROM revisions WHERE promoted=1 ORDER BY id DESC"));
     bool invalid = false;
-    while (q.next()) {
+    QList<Revision> rows;
+    while (rows.size() < qBound(1, limit, 20) && q.next()) {
         if (auto data = parse(q.value(1).toByteArray())) {
             // Remove shell overlays from older login sources without rewriting the user's history.
             const bool explicitlyEmpty = data->windows.isEmpty();
             removeLogoutSurfaces(*data);
             if (data->windows.isEmpty() && !explicitlyEmpty)
                 continue;
-            return {q.value(0).toLongLong(), *data, q.value(2).toString(), q.value(3).toString()};
+            rows.append({q.value(0).toLongLong(), *data, q.value(2).toString(), q.value(3).toString(),
+                         q.value(4).toString()});
+            continue;
         }
         invalid = true;
     }
-    check(!invalid && !q.lastError().isValid());
-    return {};
+    check((!invalid || !rows.empty()) && !q.lastError().isValid());
+    return rows;
 }
 
 qint64 History::save(const Layout &layout, const QString &generation, const QString &reason, bool promote)

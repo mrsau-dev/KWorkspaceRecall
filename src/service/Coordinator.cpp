@@ -86,10 +86,14 @@ class Coordinator final : public QObject, protected QDBusContext
   Q_SIGNALS:
     /// Request a new complete inventory after a policy change, restart, or observation deadline.
     void Refresh();
+    /// Ask the bridge to echo a unique token in a fresh sample for an explicit history action.
+    void Review(const QString &token);
   public Q_SLOTS:
     /// Reload local settings and invalidate the previous policy. A new automatic run needs a fresh session.
     void Reload() noexcept
     {
+        review = {};
+        reviewed.clear();
         retry.cancel();
         resetReadiness();
         QSettings settings;
@@ -114,6 +118,7 @@ class Coordinator final : public QObject, protected QDBusContext
     /// Stop pending placement immediately. Keep the independent logout preference intact.
     void Pause() noexcept
     {
+        review = {};
         retry.cancel();
         automatic = false;
         requested = false;
@@ -129,6 +134,7 @@ class Coordinator final : public QObject, protected QDBusContext
     {
         if (!armed || frozen || !configured || !source.id || live.windows.empty())
             return false;
+        review = {};
         resetReadiness();
         started = true;
         deadline.start(delay);
@@ -156,6 +162,7 @@ class Coordinator final : public QObject, protected QDBusContext
             return false;
         if (!write("manual"))
             return false;
+        review = {};
         retry.cancel();
         try {
             source = history.source();
@@ -202,6 +209,65 @@ class Coordinator final : public QObject, protected QDBusContext
     {
         QSettings().setValue("Suspended", false);
         Reload();
+    }
+    /// Read a newest-first history preview, filtered by current exclusions. Return only dates,
+    /// save types, application IDs and desktop names. Empty output indicates an SQL error.
+    QString Layouts() noexcept
+    {
+        try {
+            QJsonArray rows;
+            for (const auto &revision : history.recent()) {
+                QJsonArray windows;
+                for (const auto &slot : revision.layout.windows) {
+                    if (policy.value("exclude").toArray().contains(slot.app))
+                        continue;
+                    QStringList names;
+                    for (const auto &id : slot.desktops)
+                        names.append(revision.layout.names.value(id, id));
+                    windows.append(
+                        QJsonObject{{"app", slot.app}, {"desktops", QJsonArray::fromStringList(names)}});
+                }
+                rows.append(QJsonObject{{"id", revision.id},
+                                        {"time", revision.timestamp},
+                                        {"reason", revision.reason},
+                                        {"windows", windows}});
+            }
+            return QString::fromUtf8(wire({{"layouts", rows}}));
+        } catch (...) {
+            fault = true;
+            return {};
+        }
+    }
+    /// Request a one-time restore of the selected promoted revision. Only already open, matched
+    /// clients qualify. Return false for stale IDs, unavailable sessions, conflicts or storage errors.
+    /// A successful request cancels login work but never writes history or starts applications.
+    bool RestoreRevision(qlonglong id) noexcept
+    {
+        if (!armed || !configured || frozen || suspended || fault || live.windows.isEmpty() || id <= 0)
+            return false;
+        try {
+            for (const auto &revision : history.recent()) {
+                if (revision.id != id)
+                    continue;
+                const auto choices = historyChoices(revision.layout);
+                if (choices.isEmpty() || conflictDetected())
+                    return false;
+                retry.cancel();
+                deadline.stop();
+                settle.stop();
+                resetReadiness();
+                manual.clear();
+                decideNow = requested = false;
+                started = true;
+                review = {QUuid::createUuid().toString(QUuid::WithoutBraces), revision.layout, choices,
+                          clock.elapsed() + 2000};
+                Q_EMIT Review(review.token);
+                return true;
+            }
+        } catch (...) {
+            fault = true;
+        }
+        return false;
     }
     /// Return a local report with application IDs, ephemeral handles, reasons and destinations. No title fingerprints.
     QString Status() const
@@ -271,6 +337,8 @@ class Coordinator final : public QObject, protected QDBusContext
                     return {};
                 retired.insert(generation);
                 generation = gen;
+                review = {};
+                reviewed.clear();
                 seq = 0;
                 frozen = false;
                 configured = false;
@@ -333,6 +401,15 @@ class Coordinator final : public QObject, protected QDBusContext
                 beginExit();
                 return wire(reply);
             }
+            if (!review.token.isEmpty()) {
+                if (clock.elapsed() > review.expires)
+                    review = {};
+                else if (envelope.value("review") == review.token) {
+                    reply["moves"] = reviewMoves();
+                    review = {};
+                    return wire(reply);
+                }
+            }
             if (!envelope.value("armed").toBool())
                 retry.cancel();
             retry.observe(live, unavailable);
@@ -360,6 +437,55 @@ class Coordinator final : public QObject, protected QDBusContext
     }
 
   private:
+    /// Bind a confirmation to its original live handles, identities and manual intervention counters.
+    struct ReviewRequest {
+        QString token; ///< Unique correlation value echoed only by the bridge that received the request.
+        Layout layout; ///< Selected historical layout, independent of the current login source.
+        QJsonObject choices; ///< Initially eligible handles and their saved destinations.
+        qint64 expires =
+            0; ///< Monotonic deadline in milliseconds. Stalled requests expire after two seconds.
+    };
+    /// Compute complete history commands for the current inventory without moving windows.
+    /// Skip missing apps, incompatible desktops, blocked handles and unknown or ambiguous groups.
+    QJsonObject historyChoices(const Layout &layout) const
+    {
+        QJsonObject result;
+        if (unavailable.contains(QString()))
+            return result;
+        const auto decisions = match(layout, live);
+        for (auto [handle, id] : decisions.pairs.asKeyValueRange()) {
+            auto slot = layout.windows.value(id);
+            auto obs = seen.value(handle).toObject();
+            if (!obs.contains("gesture") || obs.value("blocked").toBool() || unavailable.contains(slot.app) ||
+                policy.value("exclude").toArray().contains(slot.app) || !resolveDesktops(slot, layout, live))
+                continue;
+            result[handle] =
+                QJsonObject{{"slot", id}, {"target", encode(slot)}, {"gesture", obs.value("gesture")}};
+        }
+        return result;
+    }
+    /// Revalidate the confirmed choices once against a token-correlated fresh inventory.
+    /// Return only unchanged pairs. Conflicts, user moves and disappearing clients veto placement.
+    QJsonObject reviewMoves()
+    {
+        QJsonObject moves;
+        conflict = conflictDetected();
+        if (fault || conflict)
+            return moves;
+        const auto current = historyChoices(review.layout);
+        for (auto i = current.constBegin(); i != current.constEnd(); ++i) {
+            if (review.choices.value(i.key()) != i.value())
+                continue;
+            auto command = i.value().toObject();
+            command["review"] = review.token;
+            moves[i.key()] = command;
+            reviewed[i.key()] = command;
+            reasons[i.key()] = "requested";
+        }
+        if (!moves.isEmpty())
+            settle.start(900);
+        return moves;
+    }
     /// Return one-use destinations for absent singletons on the helper thread. Skip uncertain identities,
     /// claimed slots, unresolved outputs and desktops. No I/O. KWin checks live script state on use.
     QJsonObject arrivals() const
@@ -414,6 +540,7 @@ class Coordinator final : public QObject, protected QDBusContext
      */
     void beginExit() noexcept
     {
+        review = {};
         retry.cancel();
         frozen = true;
         deadline.stop();
@@ -500,8 +627,9 @@ class Coordinator final : public QObject, protected QDBusContext
                 controlled.insert(i.key());
             // Reserve prior attempts before considering any new window. A later manual move
             // or fullscreen transition must never free the destination for another client.
-            const auto slot = observation.value("receipt").toObject().value("slot").toString();
-            if (source.layout.windows.contains(slot))
+            const auto receipt = observation.value("receipt").toObject();
+            const auto slot = receipt.value("slot").toString();
+            if (!receipt.contains("review") && source.layout.windows.contains(slot))
                 claims.insert(slot);
         }
         Layout eligible = source.layout;
@@ -546,6 +674,14 @@ class Coordinator final : public QObject, protected QDBusContext
             // A receipt names the exact approved slot. Recomputing it from a mutable title
             // could certify a different window after an explicit manual assignment.
             auto receipt = obs.value("receipt").toObject();
+            if (receipt.contains("review")) {
+                const auto command = reviewed.value(id);
+                const auto target = decode(command.value("target").toObject());
+                reasons[id] = target && receipt.value("review") == command.value("review")
+                                  ? verify(*target, actual, obs)
+                                  : QStringLiteral("previous history request");
+                continue;
+            }
             auto selected = receipt.isEmpty() ? manual.value(id, decisions.pairs.value(id))
                                               : receipt.value("slot").toString();
             if (selected.isEmpty() || !eligible.windows.contains(selected))
@@ -600,8 +736,10 @@ class Coordinator final : public QObject, protected QDBusContext
         manual.clear();
         return moves;
     }
-    History history;                ///< Helper-thread SQLite owner.
-    LoginRetry retry;               ///< Independent, single-use failed-launch recovery.
+    History history;                     ///< Helper-thread SQLite owner.
+    ReviewRequest review;                ///< At most one pending, confirmed history request.
+    QMap<QString, QJsonObject> reviewed; ///< History targets for checking receipts separately from login.
+    LoginRetry retry;                    ///< Independent, single-use failed-launch recovery.
     QJsonArray launchApps;          ///< Explicit per-app consent. Empty by default, independent of retry.
     bool retryEnabled = true;       ///< User preference, also requires automatic placement and both gates.
     Revision source;                ///< Immutable login source until explicit manual replacement.

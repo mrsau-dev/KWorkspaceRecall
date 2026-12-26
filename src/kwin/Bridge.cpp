@@ -42,14 +42,22 @@ class Bridge final : public Plugin
         connect(VirtualDesktopManager::self(), &VirtualDesktopManager::countChanged, this, &Bridge::refresh);
         connect(&watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, &Bridge::reconnect);
         QDBusConnection::sessionBus().connect(Service, Path, Api, "Refresh", this, SLOT(refresh()));
+        QDBusConnection::sessionBus().connect(Service, Path, Api, "Review", this, SLOT(review(QString)));
         for (auto *w : workspace()->windows())
             watch(w);
         refresh();
     }
   private Q_SLOTS:
+    /// Echo a one-time history request in a new inventory. A missing helper leaves windows untouched.
+    void review(const QString &token)
+    {
+        refresh();
+        reviewToken = token;
+    }
     /// Revoke preapproved destinations and queue a fresh asynchronous handshake. No movement on failure.
     void refresh() noexcept
     {
+        reviewToken.clear();
         arrivals = {};
         ++epoch;
         batch.start(0);
@@ -144,8 +152,10 @@ class Bridge final : public Plugin
     void intervention() noexcept
     {
         auto *w = qobject_cast<Window *>(sender());
-        if (w && clients.contains(w) && applying != w)
+        if (w && clients.contains(w) && applying != w) {
             controlled.insert(clients.value(w));
+            ++gestures[clients.value(w)];
+        }
         dirty();
     }
     /// Remove every reference to the closed client before the next event-loop turn.
@@ -155,11 +165,13 @@ class Bridge final : public Plugin
         cache.remove(id);
         receipts.remove(id);
         controlled.remove(id);
+        gestures.remove(id);
         dirty();
     }
     /// Forward session transitions without waiting for the normal debounce or any storage response.
     void sessionChanged() noexcept
     {
+        reviewToken.clear();
         arrivals = {};
         ++epoch;
         batch.stop();
@@ -238,6 +250,7 @@ class Bridge final : public Plugin
                 }
                 current.windows[id] = cache.value(id);
                 observation["controlled"] = controlled.contains(id);
+                observation["gesture"] = gestures.value(id);
                 observation["blocked"] = !slot.has_value();
                 observation["shown"] = rect(w->frameGeometry());
                 observation["receipt"] = receipts.value(id);
@@ -247,6 +260,7 @@ class Bridge final : public Plugin
         return {{"version", 1},
                 {"generation", generation},
                 {"seq", epoch},
+                {"review", reviewToken},
                 {"consumed", QJsonArray::fromStringList(consumed.values())},
                 {"layout", unpack(serialize(current))},
                 {"outputs", outputIds()},
@@ -277,7 +291,7 @@ class Bridge final : public Plugin
             applying = nullptr;
         }
     }
-    /// Consume only the latest correlated reply. A closed, excluded, controlled or completed handle is never moved.
+    /// Consume only the latest correlated reply. Only confirmed history requests can replace old receipts.
     void reply(QDBusPendingCallWatcher *pending) noexcept
     {
         pending->deleteLater();
@@ -311,16 +325,25 @@ class Bridge final : public Plugin
                 auto target = decode(command.value("target").toObject());
                 if (command.value("slot").toString().isEmpty())
                     continue;
-                if (!w || !target || controlled.contains(id) || receipts.contains(id) ||
+                const bool history = command.contains("review");
+                if (history && (reviewToken.isEmpty() || command.value("review") != reviewToken ||
+                                command.value("gesture").toInteger(-1) != gestures.value(id)))
+                    continue;
+                if (!w || !target || (!history && (controlled.contains(id) || receipts.contains(id))) ||
                     !cache.contains(id) || cache.value(id).app != target->app)
                     continue;
                 applying = w;
                 auto receipt = place(w, *target);
                 receipt["slot"] = command.value("slot");
+                if (history) {
+                    receipt["review"] = reviewToken;
+                    controlled.remove(id);
+                }
                 applying = nullptr;
                 if (clients.contains(w))
                     receipts[id] = receipt;
             }
+            reviewToken.clear();
             if (!moves.empty())
                 dirty();
         } catch (...) {
@@ -338,6 +361,8 @@ class Bridge final : public Plugin
     QMap<Window *, QString> clients; ///< Borrowed pointers removed synchronously on windowRemoved.
     QMap<QString, Slot> cache;       ///< Last ordinary placement, independent for each client.
     QSet<QString> controlled;        ///< Handles protected by manual intervention.
+    QMap<QString, qint64> gestures;  ///< Per-handle intervention counter, including repeated manual moves.
+    QString reviewToken;             ///< Explicit one-shot exception for a confirmed history restore only.
     QJsonObject receipts;            ///< One attempt per live handle, including rejections.
     QJsonObject policy;              ///< Helper-provided privacy rules.
     QJsonObject arrivals;            ///< Login-only destinations revoked on refresh and helper disconnect.

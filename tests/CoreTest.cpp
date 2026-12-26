@@ -297,6 +297,25 @@ class CoreTest final : public QObject
         history.clear();
         QCOMPARE(history.source().id, 0);
     }
+    /// Read promoted revisions newest first and verify the twenty-save limit without changing the source.
+    void recentHistory()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        History h(dir.filePath("recent.db"));
+        auto layout = example();
+        for (int i = 1; i <= 24; ++i) {
+            layout.windows["0"].frame.moveLeft(i);
+            h.save(layout, "test", "manual", true);
+        }
+        h.save(layout, "test", "pending", false);
+        const auto recent = h.recent();
+        QCOMPARE(recent.size(), 20);
+        QCOMPARE(recent.first().id, 24);
+        QCOMPARE(recent.last().id, 5);
+        QCOMPARE(recent.last().reason, "manual");
+        QCOMPARE(h.source().id, 24);
+    }
     /// Inject an SQL abort and corrupt the newest row. Expect rollback and recovery from the previous revision.
     void rollback()
     {

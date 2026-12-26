@@ -76,6 +76,7 @@ class Settings final : public KCModule
         sessionPage();
         windowsPage();
         appsPage();
+        historyPage();
         privacyPage();
         banner = label({});
         banner->hide();
@@ -92,6 +93,7 @@ class Settings final : public KCModule
         connect(hints, &QLineEdit::textEdited, this, &Settings::edited);
         connect(tabs, &QTabWidget::currentChanged, this, &Settings::refresh);
         connect(report, &QTreeWidget::itemSelectionChanged, this, &Settings::destinations);
+        connect(saves, &QTreeWidget::itemSelectionChanged, this, &Settings::preview);
         connect(&recheck, &QTimer::timeout, this, &Settings::refresh);
         recheck.setSingleShot(true);
         load();
@@ -283,6 +285,7 @@ class Settings final : public KCModule
         tools->addWidget(pause);
         layout->addLayout(tools);
         report = new QTreeWidget;
+        report->setObjectName("Windows");
         report->setAccessibleName(tr("Open windows and placement results"));
         report->setColumnCount(3);
         report->setHeaderLabels({tr("Application"), tr("Desktop"), tr("Placement")});
@@ -353,6 +356,88 @@ class Settings final : public KCModule
             auto *item = new QListWidgetItem(id, launchApps);
             item->setCheckState(approved.contains(id) ? Qt::Checked : Qt::Unchecked);
         }
+    }
+
+    /// Build the local history browser and confirmation button. Does not query or change saved layouts.
+    void historyPage()
+    {
+        auto *layout = page(tr("&History"));
+        historyTab = tabs->count() - 1;
+        layout->addWidget(label(tr("Saved layouts"), true));
+        saves = new QTreeWidget;
+        saves->setObjectName("Layouts");
+        saves->setAccessibleName(tr("Recent saved layouts"));
+        saves->setHeaderLabels({tr("Saved"), tr("Source"), tr("Windows")});
+        saves->setRootIsDecorated(false);
+        saves->setAlternatingRowColors(true);
+        saves->header()->setStretchLastSection(false);
+        saves->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        saves->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        saves->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+        saves->setMinimumHeight(110);
+        layout->addWidget(saves, 1);
+        summary = label({});
+        layout->addWidget(summary);
+        restoreSave = button(tr("Restore selected &layout…"), "RestoreRevision", "document-revert");
+        layout->addWidget(restoreSave, 0, Qt::AlignLeft);
+        layout->addWidget(
+            label(tr("Only matching open windows will move. The latest save stays available.")));
+        restoreSave->setEnabled(false);
+    }
+
+    /// Show the selected revision's redacted application and desktop list. Disable empty or offline actions.
+    void preview()
+    {
+        const auto *selectedRow = saves->currentItem();
+        QStringList entries;
+        if (selectedRow && selectedRow->isSelected()) {
+            for (const auto &value : selectedRow->data(0, Qt::UserRole + 1).toJsonArray()) {
+                const auto row = value.toObject();
+                const auto names = row.value("desktops").toArray().toVariantList();
+                QStringList labels;
+                for (const auto &name : names)
+                    labels.append(name.toString());
+                entries.append(tr("%1  ·  %2")
+                                   .arg(row.value("app").toString(),
+                                        labels.isEmpty() ? tr("All desktops") : labels.join(", ")));
+            }
+        }
+        entries.sort();
+        summary->setText(entries.isEmpty() ? tr("No saved windows to show.") : entries.join("\n"));
+        restoreSave->setEnabled(canMove && !windows.isEmpty() && !entries.isEmpty());
+    }
+
+    /// Read bounded history only while the tab is visible. Preserve the selected ID across updates.
+    /// A failed request clears old previews and disables restore, including on mixed-version upgrades.
+    void refreshHistory()
+    {
+        const QSignalBlocker guard(saves);
+        const auto previous =
+            saves->currentItem() ? saves->currentItem()->data(0, Qt::UserRole).toLongLong() : 0;
+        saves->clear();
+        const auto data = Restore::unpack(call("Layouts").arguments().value(0).toByteArray());
+        QTreeWidgetItem *selection = nullptr;
+        for (const auto &value : data.value("layouts").toArray()) {
+            const auto row = value.toObject();
+            const auto date = QDateTime::fromString(row.value("time").toString(), Qt::ISODateWithMs);
+            const auto id = row.value("id").toInteger();
+            const auto entries = row.value("windows").toArray();
+            const auto reason = row.value("reason").toString();
+            const auto kind = reason == "manual" ? tr("Manual")
+                              : reason == "exit" ? tr("Session end")
+                                                 : tr("Earlier");
+            auto *item = new QTreeWidgetItem(
+                saves, {QLocale().toString(date.toLocalTime(), QLocale::ShortFormat) + tr("  ·  #%1").arg(id),
+                        kind, QString::number(entries.size())});
+            item->setData(0, Qt::UserRole, id);
+            item->setData(0, Qt::UserRole + 1, entries);
+            if (id == previous)
+                selection = item;
+        }
+        saves->setCurrentItem(selection ? selection : saves->topLevelItem(0));
+        preview();
+        if (!data.contains("layouts"))
+            summary->setText(tr("History unavailable. Check the helper after your next login."));
     }
 
     /// Build per-application controls and separate destructive actions. Does not collect or change user data.
@@ -444,6 +529,19 @@ class Settings final : public KCModule
                                   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
             return;
         QVariantList args;
+        if (method == "RestoreRevision") {
+            if (!saves->currentItem() || !restoreSave->isEnabled())
+                return;
+            const auto id = saves->currentItem()->data(0, Qt::UserRole);
+            if (QMessageBox::question(
+                    widget(), tr("Restore saved layout"),
+                    tr("Move matching open windows to layout #%1? This can replace manual moves and "
+                       "stops pending login placement. No apps will open.")
+                        .arg(id.toLongLong()),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+                return;
+            args = {id};
+        }
         if (method == "Assign") {
             if (selected.isEmpty() || !target->currentData().isValid() ||
                 QMessageBox::question(
@@ -468,6 +566,8 @@ class Settings final : public KCModule
         }
         if (method == "SaveNow")
             message(tr("Layout saved."));
+        else if (method == "RestoreRevision")
+            message(tr("Restore requested. Check the Windows tab for results."));
         else if (method == "RestoreNow")
             message(tr("Looking for reopened windows. Check the Windows tab for results."));
         else if (method == "Assign")
@@ -584,6 +684,8 @@ class Settings final : public KCModule
         populateApps(approvals());
         desktops = state.value("names").toObject();
         canMove = online && state.value("armed").toBool() && !state.value("error").toBool();
+        if (tabs->currentIndex() == historyTab)
+            refreshHistory();
         restore->setEnabled(canMove && !targets.empty() && !windows.empty());
         saveNow->setEnabled(online && !state.value("incomplete").toBool() && !windows.empty());
         pause->setEnabled(online && state.value("automatic").toBool());
@@ -618,34 +720,38 @@ class Settings final : public KCModule
         destinations();
     }
 
-    QTabWidget *tabs;        ///< Host-owned pages, refreshed on navigation.
-    QCheckBox *saveOnExit;   ///< Persist the first validated exit inventory.
-    QCheckBox *automatic;    ///< Login preference, subject to both runtime gates.
-    QCheckBox *retry;        ///< Allow one launch after evidence of a failed Plasma startup attempt.
-    QListWidget *launchApps; ///< Staged login permissions, persisted only on Apply.
-    QDoubleSpinBox *delay;   ///< Maximum wait displayed in seconds.
-    QLineEdit *excluded;     ///< Whole-application exclusions.
-    QLineEdit *hints;        ///< Explicit title-fingerprint consent.
-    QTreeWidget *report;     ///< Sortable current inventory.
-    QComboBox *target;       ///< Compatible unclaimed saved slots.
-    QPushButton *enable;     ///< Fresh account activation, never implicit.
-    QPushButton *saveNow;    ///< Explicit complete save.
-    QPushButton *assign;     ///< Confirmed manual assignment.
-    QPushButton *restore;    ///< One-time bounded request.
-    QPushButton *pause;      ///< Immediately stop automatic placement.
-    QPushButton *forget;     ///< Confirm before clearing local history.
-    QPushButton *resume;     ///< Only available when recording was suspended.
-    QLabel *mode;            ///< Live helper status separate from staged edits.
-    QLabel *saved;           ///< Local timestamp of the source layout.
-    QLabel *counts;          ///< Open, missing and excluded counts.
-    QLabel *detail;          ///< Selected window's geometry.
-    QLabel *banner;          ///< Feedback from the last explicit action.
-    QTimer recheck;          ///< Bounded follow-up after an asynchronous refresh.
-    QJsonObject desktops;    ///< Human-readable desktop names.
-    QJsonObject windows;     ///< Redacted live rows.
-    QJsonObject targets;     ///< Saved slots available to the current policy.
-    QString selected;        ///< Ephemeral handle of the selected row.
-    bool canMove = false;    ///< Both configuration and runtime checks are required.
+    QTabWidget *tabs;         ///< Host-owned pages, refreshed on navigation.
+    QCheckBox *saveOnExit;    ///< Persist the first validated exit inventory.
+    QCheckBox *automatic;     ///< Login preference, subject to both runtime gates.
+    QCheckBox *retry;         ///< Allow one launch after evidence of a failed Plasma startup attempt.
+    QListWidget *launchApps;  ///< Staged login permissions, persisted only on Apply.
+    QDoubleSpinBox *delay;    ///< Maximum wait displayed in seconds.
+    QLineEdit *excluded;      ///< Whole-application exclusions.
+    QLineEdit *hints;         ///< Explicit title-fingerprint consent.
+    QTreeWidget *report;      ///< Sortable current inventory.
+    int historyTab = -1;      ///< Defer history reads until the browser is visible.
+    QTreeWidget *saves;       ///< Newest-first revision rows with local times.
+    QLabel *summary;          ///< Redacted destinations for the selected revision.
+    QPushButton *restoreSave; ///< Confirm before moving any currently open windows.
+    QComboBox *target;        ///< Compatible unclaimed saved slots.
+    QPushButton *enable;      ///< Fresh account activation, never implicit.
+    QPushButton *saveNow;     ///< Explicit complete save.
+    QPushButton *assign;      ///< Confirmed manual assignment.
+    QPushButton *restore;     ///< One-time bounded request.
+    QPushButton *pause;       ///< Immediately stop automatic placement.
+    QPushButton *forget;      ///< Confirm before clearing local history.
+    QPushButton *resume;      ///< Only available when recording was suspended.
+    QLabel *mode;             ///< Live helper status separate from staged edits.
+    QLabel *saved;            ///< Local timestamp of the source layout.
+    QLabel *counts;           ///< Open, missing and excluded counts.
+    QLabel *detail;           ///< Selected window's geometry.
+    QLabel *banner;           ///< Feedback from the last explicit action.
+    QTimer recheck;           ///< Bounded follow-up after an asynchronous refresh.
+    QJsonObject desktops;     ///< Human-readable desktop names.
+    QJsonObject windows;      ///< Redacted live rows.
+    QJsonObject targets;      ///< Saved slots available to the current policy.
+    QString selected;         ///< Ephemeral handle of the selected row.
+    bool canMove = false;     ///< Both configuration and runtime checks are required.
 };
 K_PLUGIN_CLASS_WITH_JSON(Settings, "Settings.json")
 #include "Settings.moc"

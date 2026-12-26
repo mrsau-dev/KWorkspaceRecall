@@ -13,6 +13,7 @@ struct Revision {
     Layout layout;      ///< Validated saved windows and desktop names.
     QString timestamp;  ///< UTC timestamp of this checkpoint.
     QString generation; ///< Originating bridge. A helper restart alone is not a new login.
+    QString reason;     ///< Internal save event, such as manual or exit.
 };
 
 /**
@@ -33,6 +34,9 @@ class History final
     History &operator=(const History &) = delete;
     /// Read the newest promoted valid record. Throw if promoted history exists but none is readable.
     Revision source() const;
+    /// Return up to twenty valid promoted saves, newest first, without modifying the source.
+    /// A smaller positive limit shortens the query. SQL failures or wholly damaged records throw.
+    QList<Revision> recent(int limit = 20) const;
     /**
      * @brief Store a complete layout or keep it as an unpromoted recovery candidate.
      * @param layout Validated current inventory.
