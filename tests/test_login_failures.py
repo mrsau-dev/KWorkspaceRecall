@@ -73,6 +73,26 @@ class FailureTest(unittest.TestCase):
             props.Get.side_effect=[self.start,self.start,"/file.desktop",5_000_000,"/file.desktop",2_000_000]
             self.assertEqual(retry.probe(bus),[])
 
+    def test_skipped_probe(self):
+        """Exercise active scopes, failure opt-out and unavailable session state with synthetic units."""
+        with patch.object(retry.dbus, "Interface") as interface, patch.object(retry,"property_reader") as read, \
+             patch.object(retry.time,"monotonic_ns",return_value=self.now*1000), \
+             patch.object(retry,"missing_apps",return_value=[]) as missing:
+            manager = interface.return_value
+            bus = unittest.mock.Mock()
+            props = read.return_value
+            approved = ["org.example.fixture"]
+            manager.ListUnitsByPatterns.return_value = [
+                ("app-kde-org.example.fixture-123.scope", "", "", "active", "", "", "/scope")]
+            props.Get.side_effect = [self.start, self.start, "inactive", ""]
+            self.assertEqual(retry.probe(bus, approved, False), [])
+            self.assertIn(approved[0], missing.call_args.args[1])
+            manager.ListUnitsByPatterns.return_value = []
+            props.Get.side_effect = [self.start, self.start, "activating"]
+            self.assertEqual(retry.probe(bus, approved, False), [])
+            self.assertFalse(missing.call_args.args[0])
+            props.GetAll.assert_not_called()
+
     def test_missing(self):
         """Approve an installed launcher only once. Skip attempted, unapproved and ambiguous IDs."""
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_DATA_HOME=temp):

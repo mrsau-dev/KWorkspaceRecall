@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -I
-"""Read transient KDE launch failures for this login. No launch, config changes or command-line replay.
+"""Read transient KDE launch evidence for this login. No launch, config changes or command-line replay.
 
-The helper runs this probe once in a separate process. Only installed desktop IDs and public
-window classes cross stdout. Failure to establish the session boundary yields no candidates.
+The helper sends its permissions over stdin once per login. Only installed desktop IDs, public
+window classes and launch reasons cross stdout. Missing session boundaries yield no candidates.
 """
 import json
 from pathlib import Path
@@ -90,10 +90,10 @@ def missing_apps(approved, attempted):
 
 
 def probe(bus, approved=(), retry=True):
-    """Read the current restore interval and failed GUI units. Return at most 32 candidates or fail closed.
+    """Read login units for the supplied bus, missing-app IDs and independent retry permission.
 
-    The single-threaded child has a second, independent timeout in the coordinator. Ignore units
-    that disappeared before inspection. Never classify a previous session or a helper restart as login.
+    Return at most 32 candidates. A disappearing unit cancels missing-app detection. Other bus
+    errors propagate. The coordinator separately bounds the child lifetime to four seconds.
     """
     manager = dbus.Interface(bus.get_object(SYSTEMD, "/org/freedesktop/systemd1", introspect=False),
                              SYSTEMD + ".Manager")
@@ -111,6 +111,9 @@ def probe(bus, approved=(), retry=True):
     recent = {}
     attempted = set()
     for name, _, _, state, _, _, path, *_ in launches:
+        transient = re.fullmatch(r"app-.+@[0-9a-f]{32}\.service", name)
+        if not approved and not (retry and transient):
+            continue
         # Active scopes may have no desktop SourcePath. Include their systemd-escaped app names.
         if approved:
             unit_id = re.sub(r"(@[a-f0-9]+|-[0-9]+)?\.(service|scope)$", "", str(name)[4:])
@@ -125,7 +128,7 @@ def probe(bus, approved=(), retry=True):
                 attempted.add(Path(source).stem.casefold())
                 if item := desktop(source):
                     attempted.update(names(item))
-            if not retry or not re.fullmatch(r"app-.+@[0-9a-f]{32}\.service", name):
+            if not retry or not transient:
                 continue
             timestamp = int(props.Get(SERVICE, "ExecMainStartTimestampMonotonic", timeout=1))
             if timestamp < start:

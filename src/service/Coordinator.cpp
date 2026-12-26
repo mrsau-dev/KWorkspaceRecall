@@ -397,6 +397,8 @@ class Coordinator final : public QObject, protected QDBusContext
             incomplete = !unavailable.isEmpty();
             live = *current;
             seen = observations;
+            // Drop old verification targets as soon as the corresponding clients disappear.
+            reviewed.removeIf([this](auto it) { return !live.windows.contains(it.key()); });
             if (ending) {
                 beginExit();
                 return wire(reply);
